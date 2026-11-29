@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Git Client · Fully Fixed</title>
+<style>
+:root{
+  --bg:#f6f8fa; --panel:#ffffff; --hover:#eaeef2; --border:#d0d7de;
+  --text:#24292f; --muted:#57606a; --primary:#0969da; --primary-h:#0550ae;
+  --success:#1a7f37; --warning:#9a6700; --danger:#cf222e;
+  --add-bg:#e6ffec; --add-fg:#1a7f37; --del-bg:#ffebe9; --del-fg:#cf222e;
+  --word-add:#abf2bc; --word-del:#ffc0c0; --ctx:#f6f8fa;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:13px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--text);background:var(--bg);height:100vh;display:flex;flex-direction:column;overflow:hidden}
+button{font:inherit;cursor:pointer}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#c1c7d0;border-radius:5px;border:2px solid var(--panel)}
+::-webkit-scrollbar-thumb:hover{background:#a8b0ba}
+
+/* ================= Top Toolbar ================= */
+.toolbar{height:44px;background:var(--panel);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 12px;gap:6px;flex-shrink:0;overflow-x:auto;white-space:nowrap}
+.tb-menu{background:none;border:1px solid transparent;font-size:18px;padding:2px 8px;border-radius:4px;cursor:pointer;color:var(--muted);display:none}
+.tb-menu:hover{background:var(--hover);color:var(--text)}
+.repo-switch{display:flex;align-items:center;gap:6px;font-weight:600;margin-right:12px;white-space:nowrap;padding:5px 10px;border-radius:6px;cursor:pointer;border:1px solid transparent;transition:all .2s}
+.repo-switch:hover{background:var(--hover);border-color:var(--border)}
+.repo-switch .wt-label{font-size:11px;font-weight:400;color:var(--muted);background:#e1e4e8;padding:2px 6px;border-radius:4px}
+.tb{padding:5px 10px;border:1px solid var(--border);background:var(--panel);border-radius:6px;font-size:12px;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;transition:all .15s;color:var(--text)}
+.tb:hover{background:var(--hover)}
+.tb.primary{background:var(--primary);color:#fff;border-color:var(--primary)}
+.tb.primary:hover{background:var(--primary-h)}
+.spacer{flex:1}
+.search{padding:6px 12px;border:1px solid var(--border);border-radius:6px;font-size:12px;width:200px;outline:none;transition:border .2s}
+.search:focus{border-color:var(--primary);box-shadow:0 0 0 2px rgba(9,105,218,0.2)}
+
+/* ================= Main Layout & Resizers ================= */
+.main{display:flex;flex:1;overflow:hidden;position:relative}
+.resizer{width:6px;background:var(--border);cursor:col-resize;flex-shrink:0;z-index:10;transition:background .2s;position:relative}
+.resizer:hover, .resizer.active{background:var(--primary)}
+.resizer::after{content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:2px;height:20px;background:var(--panel);border-radius:1px;opacity:0.6}
+.resizer:hover::after{opacity:1}
+
+/* ================= Left Sidebar ================= */
+.sidebar{width:240px;background:var(--panel);border-right:1px solid var(--border);overflow-y:auto;flex-shrink:0;transition:transform .3s ease;min-width:100px}
+.side-sec{border-bottom:1px solid var(--border)}
+.side-head{padding:8px 12px;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;display:flex;justify-content:space-between;cursor:pointer;user-select:none;background:#fafbfc}
+.side-head:hover{background:var(--hover)}
+.side-item{padding:6px 12px 6px 24px;display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;transition:background .1s}
+.side-item:hover{background:var(--hover)}
+.side-item.active{background:#ddf4ff;color:var(--primary);font-weight:600}
+.badge{margin-left:auto;background:#e1e4e8;padding:1px 6px;border-radius:10px;font-size:10px;font-weight:700;color:var(--text)}
+
+/* ================= Center Panel ================= */
+.center{width:410px;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0;min-width:150px}
+.tabs{display:flex;border-bottom:1px solid var(--border);background:#fafbfc;overflow:hidden}
+.tab{padding:10px 16px;cursor:pointer;font-size:12px;font-weight:600;color:var(--muted);border-bottom:2px solid transparent;display:flex;align-items:center;gap:6px;transition:all .2s;white-space:nowrap}
+.tab.active{color:var(--text);border-bottom-color:var(--primary)}
+.tab-body{flex:1;overflow-y:auto;display:none;flex-direction:column}
+.tab-body.active{display:flex}
+.commit-box{padding:12px;border-bottom:1px solid var(--border);background:#fafbfc;flex-shrink:0}
+.commit-box textarea{width:100%;padding:10px;border:1px solid var(--border);border-radius:6px;font:inherit;resize:vertical;min-height:60px;max-height:40vh;outline:none;margin-bottom:8px;transition:border .2s}
+.commit-box textarea:focus{border-color:var(--primary);box-shadow:0 0 0 2px rgba(9,105,218,0.15)}
+.commit-actions{display:flex;gap:6px;flex-wrap:wrap}
+.btn{padding:6px 12px;border:1px solid var(--border);background:var(--panel);border-radius:6px;font-weight:500;font-size:12px;display:inline-flex;align-items:center;justify-content:center;gap:4px;transition:all .15s}
+.btn:hover{background:var(--hover)}
+.btn.primary{background:var(--primary);color:#fff;border-color:var(--primary)}
+.btn.primary:hover{background:var(--primary-h)}
+.btn.danger{color:var(--danger);border-color:rgba(207,34,46,0.4)}
+.btn.danger:hover{background:#ffebe9}
+
+/* ================= File Tree ================= */
+.sec-head{padding:8px 12px;background:#fafbfc;border-bottom:1px solid var(--border);font-size:11px;font-weight:700;color:var(--muted);display:flex;justify-content:space-between;position:sticky;top:0;z-index:5}
+.tree{list-style:none;padding:4px 0;overflow:hidden}
+.tree ul{list-style:none;padding-left:16px;position:relative;display:block}
+.tree ul::before{content:"";position:absolute;top:0;bottom:0;left:7px;border-left:1px solid #e1e4e8}
+.tree-item{display:flex;align-items:center;padding:4px 12px;cursor:pointer;font-size:12px;gap:6px;user-select:none;position:relative;transition:background .1s;min-width:0}
+.tree-item:hover{background:var(--hover)}
+.tree-item.selected{background:#ddf4ff}
+.tree-item input[type=checkbox]{accent-color:var(--primary);cursor:pointer;flex-shrink:0;width:14px;height:14px}
+.caret{width:16px;text-align:center;font-size:10px;color:var(--muted);flex-shrink:0;transition:transform .15s;display:inline-block;transform-origin:center}
+.caret.open{transform:rotate(90deg)}
+.file-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st{font-weight:700;font-size:10px;flex-shrink:0}
+.st-M{color:var(--warning)} .st-A{color:var(--success)} .st-D{color:var(--danger)} .st-U{color:var(--muted)}
+.row-acts{display:none;gap:2px;margin-left:auto;flex-shrink:0}
+.tree-item:hover .row-acts{display:flex}
+.rb{background:none;border:none;font-size:12px;padding:2px 4px;border-radius:4px;color:var(--muted);transition:all .1s}
+.rb:hover{background:var(--border);color:var(--text)}
+
+/* ================= Commit Graph ================= */
+.graph-row{display:flex;align-items:center;padding:6px 12px;cursor:pointer;border-bottom:1px solid #f0f2f5;font-size:12px;gap:8px;transition:background .1s}
+.graph-row:hover{background:var(--hover)}
+.graph-row.sel{background:#ddf4ff}
+.lane-wrap{width:16px;height:16px;display:flex;align-items:center;justify-content:center;flex-shrink:0;position:relative}
+.lane{width:10px;height:10px;border-radius:50%;z-index:2;border:2px solid var(--panel)}
+.lane-line{position:absolute;top:-8px;bottom:-8px;left:7px;width:1.5px;background:#d0d7de;z-index:1}
+.g-msg{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.g-meta{color:var(--muted);font-size:10px;white-space:nowrap;display:flex;gap:4px;align-items:center;flex-shrink:0}
+.g-tag{background:#fef3c7;color:#92400e;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600}
+.g-br{color:var(--primary);font-size:10px;font-weight:600}
+
+/* ================= Right Details ================= */
+.right{flex:1;background:var(--panel);display:flex;flex-direction:column;min-width:150px;overflow:hidden}
+.right-head{padding:10px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;background:#fafbfc;gap:8px;flex-wrap:wrap}
+.right-title{font-weight:600;font-size:13px;display:flex;align-items:center;gap:8px;min-width:0}
+.right-title .path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.right-acts{display:flex;gap:6px;align-items:center;flex-wrap:wrap;flex-shrink:0}
+.right-acts .btn{padding:4px 10px;font-size:11px}
+.right-body{flex:1;overflow:auto;display:flex;flex-direction:column}
+
+/* ================= Diff View ================= */
+.diff-wrap{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;line-height:1.6;flex:1;overflow:auto;min-width:0}
+.diff-split{display:grid;grid-template-columns:1fr 1fr;min-width:600px}
+.diff-pane{border-right:1px solid var(--border);overflow-x:auto}
+.diff-pane:last-child{border-right:none}
+.d-line{display:flex;white-space:pre;transition:background .1s}
+.d-line:hover{background:var(--hover)}
+.d-line.hl-add{background:var(--add-bg)} .d-line.hl-del{background:var(--del-bg)}
+.d-num{width:44px;min-width:44px;text-align:right;padding-right:6px;color:#8c959f;background:#fafbfc;border-right:1px solid var(--border);user-select:none;display:flex;align-items:center;justify-content:flex-end;gap:3px;flex-shrink:0}
+.d-num input{accent-color:var(--primary);cursor:pointer;width:11px;height:11px}
+.d-code{padding:0 10px;flex:1;overflow:hidden;min-width:0}
+.d-line.hl-add .d-code{color:var(--add-fg)} .d-line.hl-del .d-code{color:var(--del-fg)}
+.w-add{background:var(--word-add);border-radius:2px} .w-del{background:var(--word-del);border-radius:2px}
+.hunk-head{background:#f0f4ff;border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:6px 10px;font-size:11px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px}
+.hunk-acts{display:flex;gap:4px}
+.hunk-acts button{font-size:10px;padding:2px 8px;border:1px solid var(--border);background:var(--panel);border-radius:4px;cursor:pointer;transition:all .1s}
+.hunk-acts button:hover{background:var(--hover)}
+.hunk-acts .stage-btn{color:var(--success)} .hunk-acts .discard-btn{color:var(--danger)}
+
+/* ================= Conflict Resolution ================= */
+.conflict-grid{display:grid;grid-template-columns:1fr 1fr 1fr;min-width:800px;font-family:monospace;font-size:12px}
+.conflict-col{border-right:1px solid var(--border);display:flex;flex-direction:column}
+.conflict-col:last-child{border-right:none}
+.conflict-head{padding:8px 10px;font-weight:700;font-size:11px;background:#fff8e6;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;flex-shrink:0}
+.conflict-head.ours{background:#e6f4ff} .conflict-head.theirs{background:#f3e6ff} .conflict-head.result{background:#e6ffec}
+.conflict-block{padding:10px;border-bottom:1px solid #f0f2f5;white-space:pre-wrap;word-break:break-all;min-height:40px}
+.conflict-choice{display:flex;gap:4px;padding:6px 10px;background:#fafbfc;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.conflict-choice button{font-size:10px;padding:3px 8px;border:1px solid var(--border);background:var(--panel);border-radius:4px;cursor:pointer}
+.conflict-choice button:hover{background:var(--hover)}
+
+/* ================= Status Bar ================= */
+.statusbar{height:34px;background:var(--panel);border-top:1px solid var(--border);display:flex;align-items:center;padding:0 16px;font-size:12px;color:var(--text);flex-shrink:0;gap:16px;flex-wrap:wrap}
+.status-log{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px;color:var(--muted);min-width:150px}
+.status-cmd{background:#f0f4ff;color:var(--primary);padding:4px 12px;border-radius:6px;font-family:ui-monospace,Consolas,monospace;font-weight:600;font-size:11px;border:1px solid rgba(9,105,218,0.2);white-space:nowrap;max-width:50%;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
+.status-cmd::before{content:"$";color:var(--muted);font-weight:400}
+.status-env{display:flex;gap:16px;font-weight:500;color:var(--muted);white-space:nowrap}
+.status-env span{display:flex;align-items:center;gap:6px}
+
+/* ================= Modal & Toast ================= */
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.3);z-index:9999;display:none;align-items:center;justify-content:center;backdrop-filter:blur(2px)}
+.modal-bg.show{display:flex}
+.modal{background:var(--panel);border-radius:8px;padding:24px;width:90vw;max-width:500px;max-height:90vh;overflow-y:auto;box-shadow:0 12px 40px rgba(0,0,0,.2)}
+.modal h3{font-size:16px;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.modal p{font-size:13px;color:var(--muted);margin-bottom:16px;line-height:1.6}
+.modal input,.modal select{width:100%;padding:8px 12px;border:1px solid var(--border);border-radius:6px;margin-bottom:16px;font:inherit;outline:none;transition:border .2s}
+.modal input:focus,.modal select:focus{border-color:var(--primary)}
+.modal-acts{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+
+.ctx-menu{position:fixed;background:var(--panel);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.15);z-index:9000;padding:6px;min-width:180px;display:none}
+.ctx-menu.show{display:block}
+.ctx-item{padding:8px 12px;font-size:12px;border-radius:6px;cursor:pointer;display:flex;gap:8px;align-items:center;transition:background .1s}
+.ctx-item:hover{background:var(--hover)}
+.ctx-item.danger{color:var(--danger)}
+.ctx-div{height:1px;background:var(--border);margin:4px 0}
+
+.toast-box{position:fixed;bottom:48px;right:24px;z-index:10000;display:flex;flex-direction:column;gap:10px;align-items:flex-end;pointer-events:none}
+.toast{background:rgba(31,41,55,0.95);color:#fff;padding:10px 16px;border-radius:8px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,0.25);animation:slideIn .25s cubic-bezier(0.16, 1, 0.3, 1);max-width:360px;display:flex;align-items:center;gap:8px;pointer-events:auto}
+@keyframes slideIn{from{opacity:0;transform:translateX(20px)}to{opacity:1;transform:translateX(0)}}
+.empty{padding:40px 20px;text-align:center;color:var(--muted);font-size:12px;line-height:1.8}
+
+/* ================= Small Screen Adaptation ================= */
+@media (max-width: 1100px) {
+  .tb-menu{display:block;}
+  .sidebar{position:fixed;left:0;top:44px;bottom:0;z-index:1000;box-shadow:4px 0 16px rgba(0,0,0,0.1);transform:translateX(-100%);}
+  .sidebar.open{transform:translateX(0);}
+  .sidebar-overlay{position:fixed;inset:44px 0 0 0;background:rgba(0,0,0,0.2);z-index:999;display:none;}
+  .sidebar-overlay.show{display:block;}
+  .toolbar .tb { padding: 5px 8px; }
+}
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <button class="tb-menu" onclick="toggleSidebar()" title="Toggle navigation sidebar">☰</button>
+  <div class="repo-switch" title="Switch worktree: different folders of the same repo" onclick="openModal('worktree')">
+    📁 github-net <span class="wt-label" id="wtLabel">main</span>
+  </div>
+  <button class="tb" onclick="remote('fetch')" title="Download latest commits from remote without merging">⬇ Fetch</button>
+  <button class="tb" onclick="remote('pull')" title="Download remote updates and merge into current branch">⬇ Pull</button>
+  <button class="tb primary" onclick="remote('push')" title="Upload local commits to remote repository">⬆ Push</button>
+  <button class="tb" onclick="openModal('branch')" title="New branch">🌿 Branch</button>
+  <button class="tb" onclick="openModal('tag')" title="Create tag at HEAD">🏷 Tag</button>
+  <button class="tb" onclick="openModal('stash')" title="Temporarily save uncommitted changes">📦 Stash</button>
+  <button class="tb" onclick="openModal('merge')" title="Merge another branch into current branch">🔀 Merge</button>
+  <button class="tb" onclick="openModal('rebase')" title="Reapply your commits onto another base">🔄 Rebase</button>
+  <div class="spacer"></div>
+  <input class="search" id="searchInput" placeholder="Search..." oninput="onSearch(this.value)" title="Filter both file tree and commit graph">
+  <button class="tb" onclick="openTerminal()" title="Open simulated terminal">💻</button>
+  <button class="tb" onclick="aiMessage()" title="Generate commit message from current changes">🤖 AI</button>
+</div>
+
+<div class="main">
+  <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+  <div class="sidebar" id="sidebar"></div>
+  <div class="resizer" id="resizer1"></div>
+  
+  <div class="center" id="centerPanel">
+    <div class="tabs">
+      <div class="tab active" id="tab-changes" onclick="switchTab('changes')">📝 Changes <span class="badge" id="chgCount">0</span></div>
+      <div class="tab" id="tab-history" onclick="switchTab('history')">🕸 Commit Graph</div>
+    </div>
+    <div class="tab-body active" id="body-changes">
+      <div class="commit-box">
+        <textarea id="commitMsg" placeholder="Commit subject (required)&#10;&#10;Detailed description (optional)" title="Enter commit message. First line is subject; leave a blank line before body."></textarea>
+        <div class="commit-actions">
+          <button class="btn" onclick="stageAll()" title="Move all unstaged files to staged area (git add -A)">Stage All</button>
+          <button class="btn" onclick="reuseMessage()" title="Reuse a message from recent commits">📋 Reuse</button>
+          <button class="btn" onclick="openModal('amend')" title="Replace last commit with staged changes">Amend</button>
+          <button class="btn primary" onclick="doCommit(false)" title="Commit staged files to current branch">Commit</button>
+          <button class="btn" onclick="doCommit(true)" title="Commit and immediately push to remote">Commit & Push</button>
+        </div>
+      </div>
+      <div class="sec-head"><span>Unstaged (<span id="unCount">0</span>)</span><span style="cursor:pointer" onclick="collapseAll()" title="Collapse all folders">Collapse All</span></div>
+      <ul class="tree" id="unTree"></ul>
+      <div class="sec-head"><span>Staged (<span id="stCount">0</span>)</span></div>
+      <ul class="tree" id="stTree"></ul>
+    </div>
+    <div class="tab-body" id="body-history"><div id="graph"></div></div>
+  </div>
+
+  <div class="resizer" id="resizer2"></div>
+
+  <div class="right" id="rightPanel">
+    <div class="right-head">
+      <div class="right-title" id="rTitle">Select a file or commit</div>
+      <div class="right-acts" id="rActs"></div>
+    </div>
+    <div class="right-body" id="rBody">
+      <div class="empty">Click a file to view diff · Click a commit for details<br><small>Ctrl+Click commits to compare two</small></div>
+    </div>
+  </div>
+</div>
+
+<div class="statusbar">
+  <div class="status-log"><span style="color:var(--success);font-size:14px">●</span> <span id="logText">Ready</span></div>
+  <div class="status-cmd" id="cmdText">git status</div>
+  <div class="status-env">
+    <span id="statusBranch">🌿 main</span>
+    <span id="statusAhead">↑0 ↓0</span>
+    <span>Git 2.43.0</span>
+  </div>
+</div>
+
+<div class="ctx-menu" id="ctxMenu"></div>
+<div class="modal-bg" id="modalBg" onclick="closeModal(event)"><div class="modal" id="modalBox"></div></div>
+<div class="toast-box" id="toastBox"></div>
+
+<script>
+// ==================== Data State ====================
+const S = {
+  branch:'main',
+  worktrees:[
+    {id:'wt1',path:'~/projects/github-net',branch:'main',current:true},
+    {id:'wt2',path:'~/projects/github-net-login',branch:'feature/login',current:false}
+  ],
+  branches:['main','feature/login','bugfix/issue-42'],
+  tags:['v0.1.22','v0.1.21','v0.1.20'],
+  stashes:[{id:'s1',msg:'WIP: temporary changes',time:'3 days ago'}],
+  remoteBranches:['origin/main','origin/develop'],
+  ahead:0,behind:0,
+  unstaged:[
+    {id:'f1',path:'build/linux/nfpm/nfpm.yaml',st:'M'},
+    {id:'f2',path:'src/components/Button/Button.js',st:'M'},
+    {id:'f3',path:'src/utils/format.js',st:'A'},
+    {id:'f4',path:'src/legacy/old.js',st:'D'},
+    {id:'f5',path:'src/legacy/conflict.js',st:'U',conflict:true},
+    {id:'f6',path:'README.md',st:'M'},
+    {id:'f7',path:'package.json',st:'M'}
+  ],
+  staged:[{id:'f8',path:'vite.config.js',st:'M'}],
+  commits:[
+    {h:'f6ef778',msg:'Bump version to 0.1.22 (redundant write), prepare release notes',au:'xiaokentrl',t:'11-17 02:20',lane:0,parents:['a15441f'],br:['main','origin/main'],tg:['v0.1.22']},
+    {h:'m1e2f3a',msg:'Merge branch feature/login into main',au:'xiaokentrl',t:'11-17 02:15',lane:0,parents:['a15441f','c3d4e5f'],br:['main'],tg:[]},
+    {h:'a15441f',msg:'P3 complete redundant write: executor reconnects usableAllFor',au:'xiaokentrl',t:'11-17 02:12',lane:0,parents:['979d2c9'],br:[],tg:[]},
+    {h:'c3d4e5f',msg:'Login page form validation and error prompts',au:'dev2',t:'11-17 01:55',lane:1,parents:['a473eb7'],br:['feature/login'],tg:[]},
+    {h:'979d2c9',msg:'Bump version to 0.1.21 (Toast factory default fix)',au:'xiaokentrl',t:'11-17 01:59',lane:0,parents:['a473eb7'],br:[],tg:['v0.1.21']},
+    {h:'a473eb7',msg:'Sync Toast semantics in three comments',au:'xiaokentrl',t:'11-17 01:49',lane:1,parents:['063f2af'],br:[],tg:[]},
+    {h:'063f2af',msg:'Toast rewrite review fix: factory default flip display',au:'xiaokentrl',t:'11-17 01:48',lane:1,parents:['2805b9a'],br:[],tg:[]},
+    {h:'2805b9a',msg:'Prompt module rewrite: persistent prompt panel + forced Toast',au:'xiaokentrl',t:'11-17 01:35',lane:0,parents:['b3c4ed9'],br:[],tg:[]},
+    {h:'b3c4ed9',msg:'Bump version to 0.1.20 (detect upgrade layer active trigger)',au:'xiaokentrl',t:'11-17 01:16',lane:0,parents:[],br:[],tg:['v0.1.20']}
+  ],
+  expanded:new Set(['build','src','build/linux']),
+  selFile:null, selCommit:null, cmpCommits:[],
+  search:'', diffView:'split', ignoreWs:false, stagedLines:{}
+};
+
+function toggleSidebar() {
+  const sidebar = document.getElementById('sidebar');
+  const overlay = document.getElementById('sidebarOverlay');
+  sidebar.classList.toggle('open');
+  overlay.classList.toggle('show');
+}
+
+// ==================== Unlimited Resizable Columns ====================
+function initResizer(resizerId, leftPanelId, rightPanelId) {
+  const resizer = document.getElementById(resizerId);
+  const leftPanel = document.getElementById(leftPanelId);
+  const rightPanel = document.getElementById(rightPanelId);
+  let startX, startWidthLeft;
+
+  resizer.addEventListener('mousedown', function(e) {
+    startX = e.clientX;
+    startWidthLeft = leftPanel.offsetWidth;
+    resizer.classList.add('active');
+    document.documentElement.addEventListener('mousemove', onMouseMove);
+    document.documentElement.addEventListener('mouseup', onMouseUp);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  });
+
+  function onMouseMove(e) {
+    const dx = e.clientX - startX;
+    // Absolutely free: only keep a 10px minimum to avoid completely hiding it
+    const newWidth = Math.max(10, startWidthLeft + dx); 
+    leftPanel.style.width = `${newWidth}px`;
+    // If right panel exists and is flex:1, it adjusts automatically
+  }
+
+  function onMouseUp() {
+    resizer.classList.remove('active');
+    document.documentElement.removeEventListener('mousemove', onMouseMove);
+    document.documentElement.removeEventListener('mouseup', onMouseUp);
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  }
+}
+initResizer('resizer1', 'sidebar', 'centerPanel');
+initResizer('resizer2', 'centerPanel', 'rightPanel');
+
+// ==================== Core State & Feedback ====================
+function logAction(msg, cmd) {
+  document.getElementById('logText').textContent = msg;
+  document.getElementById('cmdText').textContent = cmd || 'git status';
+  toast(msg);
+}
+
+function updateStatusEnv() {
+  document.getElementById('statusBranch').textContent = `🌿 ${S.branch}`;
+  document.getElementById('statusAhead').textContent = `↑${S.ahead} ↓${S.behind}`;
+  document.getElementById('wtLabel').textContent = S.branch;
+}
+
+// ==================== Diff Builder ====================
+function buildDiff(path){
+  const map = {
+    'build/linux/nfpm/nfpm.yaml':[
+      {header:'@@ -8,7 +8,7 @@',
+       ctx:[[8,'platform: "linux"'],[9,'# version synced by scripts/version.sh']],
+       del:[[11,'version: "0.1.21"']],add:[[11,'version: "0.1.22"']],
+       post:[[12,'section: "default"'],[13,'priority: "extra"']], words:{del:['0.1.21'],add:['0.1.22']}}
+    ],
+    'src/components/Button/Button.js':[
+      {header:'@@ -1,5 +1,5 @@',
+       ctx:[[1,'import React from "react";'],[2,'']],
+       del:[[3,'export function Button() {'],[4,'  return <button>Click</button>;']],
+       add:[[3,'export function Button({ text = "Click" }) {'],[4,'  return <button className="btn">{text}</button>;']],
+       post:[[5,'}']],words:{del:['Button()'],add:['Button({ text = "Click" })']}}
+    ],
+    'src/utils/format.js':[
+      {header:'@@ -0,0 +1,3 @@',ctx:[],del:[],
+       add:[[1,'export function formatDate(d) {'],[2,'  return new Date(d).toLocaleDateString();'],[3,'}']],
+       post:[],words:{del:[],add:[]}}
+    ],
+    'src/legacy/old.js':[
+      {header:'@@ -1,4 +1,2 @@',
+       ctx:[[1,'// Legacy utility function']],
+       del:[[2,'export function oldFn() {}'],[3,'export const legacy = true;']],
+       add:[],post:[[4,'']],words:{del:['oldFn','legacy'],add:[]}}
+    ],
+    'src/legacy/conflict.js':[
+      {header:'@@ -1,5 +1,5 @@',
+       ctx:[[1,'import { util } from "./util";']],
+       del:[[3,'const VERSION = "1.0.0";'],[4,'export default function init() { return VERSION; }']],
+       add:[[3,'const VERSION = "2.0.0";'],[4,'export default function init(options) { return { VERSION, options }; }']],
+       post:[],words:{del:['1.0.0','return VERSION'],add:['2.0.0','{ VERSION, options }']}}
+    ]
+  };
+  return map[path] || [{header:'@@ -1,2 +1,2 @@',ctx:[[1,`// ${path} original`]],del:[[2,'// old']],add:[[2,'// new']],post:[],words:{del:['old'],add:['new']}}];
+}
+
+function escapeHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function wordHL(code,words,type){
+  let out = escapeHtml(code);
+  (words||[]).forEach(w=>{ if(!w) return; out = out.replaceAll(escapeHtml(w),`<span class="${type==='del'?'w-del':'w-add'}">${escapeHtml(w)}</span>`); });
+  return out;
+}
+
+function pairLines(hunk){
+  const left=[], right=[];
+  hunk.ctx.forEach(([n,c])=>{ left.push({t:'ctx',n,c}); right.push({t:'ctx',n,c}); });
+  const max = Math.max(hunk.del.length, hunk.add.length);
+  for(let i=0;i<max;i++){
+    const d = hunk.del[i], a = hunk.add[i];
+    left.push(d ? {t:'del',n:d[0],c:d[1]} : {t:'empty'});
+    right.push(a ? {t:'add',n:a[0],c:a[1]} : {t:'empty'});
+  }
+  hunk.post.forEach(([n,c])=>{ left.push({t:'ctx',n,c}); right.push({t:'ctx',n,c}); });
+  return {left,right};
+}
+
+// ==================== Tree Rendering (fully fixed collapse) ====================
+function buildTree(files){
+  const root = {};
+  files.forEach(f=>{
+    if(S.search && !f.path.toLowerCase().includes(S.search.toLowerCase())) return;
+    const parts = f.path.split('/'); let cur = root;
+    parts.forEach((p,i)=>{
+      if(i===parts.length-1) cur[p] = {...f,isFile:true};
+      else { if(!cur[p]) cur[p] = {isFile:false,children:{}}; cur = cur[p].children; }
+    });
+  });
+  return root;
+}
+
+function renderTree(data,el,staged,base=''){
+  el.innerHTML = '';
+  const keys = Object.keys(data).sort((a,b)=>{
+    if(!data[a].isFile && data[b].isFile) return -1;
+    if(data[a].isFile && !data[b].isFile) return 1;
+    return a.localeCompare(b);
+  });
+  
+  keys.forEach(k=>{
+    const n = data[k], path = base ? base+'/'+k : k, li = document.createElement('li');
+    if(!n.isFile){
+      const isOpen = S.expanded.has(path); // Read in real time
+      const d = document.createElement('div'); d.className='tree-item';
+      d.innerHTML = `<span class="caret ${isOpen?'open':''}">▶</span><span>📁</span>
+        <span class="file-name" style="font-weight:500">${k}</span>
+        <div class="row-acts"><button class="rb" title="${staged?'Batch unstage this folder':'Batch stage this folder'}" onclick="folderStage('${path}',${staged},event)">${staged?'－':'＋'}</button></div>`;
+      
+      // Fully fixed: on click, modify real-time state then re-render
+      d.onclick = (e) => {
+        if(e.target.tagName === 'BUTTON') return;
+        if (S.expanded.has(path)) {
+          S.expanded.delete(path);
+        } else {
+          S.expanded.add(path);
+        }
+        renderTreeAll(); // Re-render, state absolutely synced
+      };
+
+      const ul = document.createElement('ul');
+      ul.style.display = isOpen ? 'block' : 'none';
+      renderTree(n.children,ul,staged,path);
+      li.append(d,ul);
+    } else {
+      const sel = S.selFile === n.id;
+      const d = document.createElement('div'); d.className='tree-item'+(sel?' selected':'');
+      d.innerHTML = `<input type="checkbox" ${staged?'checked':''} title="${staged?'Unstage this file':'Stage this file'}" onclick="event.stopPropagation();fileStage('${n.id}',${staged})">
+        <span>${n.conflict?'⚠️':'📄'}</span><span class="file-name" title="${n.path}">${k}</span>
+        <span class="st st-${n.st}">${n.st}</span>
+        <div class="row-acts">${!staged?`<button class="rb" title="Discard all changes in this file (irreversible)" onclick="discard('${n.id}',event)">🗑</button>`:''}</div>`;
+      d.onclick = e=>{ if(e.target.tagName==='INPUT'||e.target.tagName==='BUTTON') return;
+        S.selFile=n.id; S.selCommit=null; renderAll(); showFile(n); };
+      li.append(d);
+    }
+    el.append(li);
+  });
+}
+
+function renderTreeAll(){
+  renderTree(buildTree(S.unstaged),document.getElementById('unTree'),false);
+  const st = document.getElementById('stTree');
+  if(!S.staged.length) st.innerHTML='<div class="empty" style="padding:20px">No staged files</div>';
+  else renderTree(buildTree(S.staged),st,true);
+}
+
+// ==================== Right: Diff & Details ====================
+function showFile(file){
+  const rTitle = document.getElementById('rTitle');
+  const rActs = document.getElementById('rActs');
+  const rBody = document.getElementById('rBody');
+  rTitle.innerHTML = `<span>📄</span><span class="path" title="${file.path}">${file.path}</span>`;
+  const staged = S.staged.some(f=>f.id===file.id);
+  const hunks = buildDiff(file.path);
+
+  rActs.innerHTML = `
+    <button class="btn ${S.diffView==='split'?'primary':''}" onclick="setView('split')" title="Side-by-side view">Side-by-Side</button>
+    <button class="btn ${S.diffView==='unified'?'primary':''}" onclick="setView('unified')" title="Unified view">Unified</button>
+    <label style="font-size:12px;display:flex;gap:4px;align-items:center;margin-left:8px" title="Ignore whitespace-only changes">
+      <input type="checkbox" ${S.ignoreWs?'checked':''} onchange="S.ignoreWs=this.checked;showFileById('${file.id}')"> Ignore Whitespace
+    </label>
+    ${!staged?`<button class="btn" onclick="stageFileAll('${file.id}')" style="color:var(--success)" title="Stage all hunks in this file">Stage All</button>
+      <button class="btn danger" onclick="discard('${file.id}',{stopPropagation(){}})" title="Discard all changes in this file (irreversible)">Discard</button>`:''}
+  `;
+
+  if(file.conflict){ renderConflict(file); return; }
+
+  rBody.innerHTML = S.diffView==='split' ? buildSplitHTML(file,hunks,staged) : buildUnifiedHTML(file,hunks,staged);
+  logAction(`View file diff: ${file.path}`, `git diff ${file.path}`);
+}
+
+function buildSplitHTML(file,hunks,staged){
+  let leftHtml='', rightHtml='';
+  hunks.forEach((h,hi)=>{
+    const acts = staged ? '' : `<div class="hunk-acts">
+      <button class="discard-btn" onclick="discardHunk('${file.id}',${hi})" title="Discard this hunk">Discard</button>
+      <button class="stage-btn" onclick="stageHunk('${file.id}',${hi})" title="Stage this hunk only">Stage</button></div>`;
+    leftHtml += `<div class="hunk-head">${h.header} <span>${acts}</span></div>`;
+    rightHtml += `<div class="hunk-head">${h.header} <span>${acts}</span></div>`;
+
+    const {left,right} = pairLines(h);
+    left.forEach(l=>{ leftHtml += lineHTML(l,file,'left',h.words); });
+    right.forEach(l=>{ rightHtml += lineHTML(l,file,'right',h.words); });
+  });
+  return `<div class="diff-wrap diff-split"><div class="diff-pane">${leftHtml}</div><div class="diff-pane">${rightHtml}</div></div>`;
+}
+
+function lineHTML(l,file,side,words){
+  if(l.t==='empty') return `<div class="d-line"><div class="d-num"></div><div class="d-code"></div></div>`;
+  const cls = l.t==='del'?'hl-del':l.t==='add'?'hl-add':'';
+  const checked = S.stagedLines[file.path]?.has(l.n) ? 'checked' : '';
+  const lineCheck = (l.t==='del'||l.t==='add') ? `<input type="checkbox" ${checked} title="Check to stage this line" onchange="toggleLine('${file.path}',${l.n},this.checked)">` : '';
+  const code = l.t==='del' ? wordHL(l.c,words?.del,'del') : l.t==='add' ? wordHL(l.c,words?.add,'add') : escapeHtml(l.c);
+  return `<div class="d-line ${cls}"><div class="d-num">${lineCheck}${l.n??''}</div><div class="d-code">${code}</div></div>`;
+}
+
+function buildUnifiedHTML(file,hunks,staged){
+  let html = '<div class="diff-wrap diff-unified">';
+  hunks.forEach((h,hi)=>{
+    const acts = staged ? '' : `<div class="hunk-acts">
+      <button class="discard-btn" onclick="discardHunk('${file.id}',${hi})">Discard</button>
+      <button class="stage-btn" onclick="stageHunk('${file.id}',${hi})">Stage</button></div>`;
+    html += `<div class="hunk-head">${h.header} <span>${acts}</span></div>`;
+    const {left,right} = pairLines(h);
+    let i=0,j=0;
+    while(i<left.length || j<right.length){
+      const L = left[i], R = right[j];
+      if(L?.t==='ctx'){ html += `<div class="d-line"><div class="d-num">${L.n}</div><div class="d-code"> ${escapeHtml(L.c)}</div></div>`; i++; j++; }
+      else {
+        if(L?.t==='del'){ html += `<div class="d-line hl-del"><div class="d-num">${L.n}</div><div class="d-code">-${wordHL(L.c,h.words?.del,'del')}</div></div>`; i++; }
+        if(R?.t==='add'){ html += `<div class="d-line hl-add"><div class="d-num">${R.n}</div><div class="d-code">+${wordHL(R.c,h.words?.add,'add')}</div></div>`; j++; }
+        if(L?.t==='empty') i++;
+        if(R?.t==='empty') j++;
+      }
+    }
+  });
+  return html + '</div>';
+}
+
+// ==================== Conflict Resolution ====================
+function renderConflict(file){
+  const rBody = document.getElementById('rBody');
+  const rActs = document.getElementById('rActs');
+  rActs.innerHTML = `<button class="btn primary" onclick="resolveConflict('${file.id}')" title="Mark all conflicts as resolved and return file to modified state">Mark as Resolved</button>`;
+  logAction('Entering conflict resolution mode', 'git status');
+  const blocks = [
+    {ours:'const VERSION = "1.0.0";',theirs:'const VERSION = "2.0.0";',resolved:'const VERSION = "2.0.0";'},
+    {ours:'return VERSION;',theirs:'return { VERSION, options };',resolved:'return { VERSION, options };'}
+  ];
+  let html = `<div class="conflict-grid">
+    <div class="conflict-col"><div class="conflict-head ours">Current (your branch)</div>`;
+  blocks.forEach((b,i)=>{ html += `<div class="conflict-block">${escapeHtml(b.ours)}</div>
+    <div class="conflict-choice"><button onclick="pickConflict(${i},'ours')" title="Use current branch version">Use this block</button></div>`; });
+  html += `</div><div class="conflict-col"><div class="conflict-head result">Result (merge result)</div>`;
+  blocks.forEach((b,i)=>{ html += `<div class="conflict-block" id="res-${i}">${escapeHtml(b.resolved)}</div>
+    <div class="conflict-choice"><button onclick="pickConflict(${i},'ours')" title="Result takes current branch">← Ours</button>
+    <button onclick="pickConflict(${i},'theirs')" title="Result takes incoming branch">Theirs →</button>
+    <button onclick="pickConflict(${i},'both')" title="Keep both sides">Both</button></div>`; });
+  html += `</div><div class="conflict-col"><div class="conflict-head theirs">Incoming (incoming branch)</div>`;
+  blocks.forEach((b,i)=>{ html += `<div class="conflict-block">${escapeHtml(b.theirs)}</div>
+    <div class="conflict-choice"><button onclick="pickConflict(${i},'theirs')" title="Use incoming branch version">Use this block</button></div>`; });
+  html += `</div></div>`;
+  rBody.innerHTML = html;
+  S.conflictBlocks = blocks;
+}
+function pickConflict(i,side){
+  const b = S.conflictBlocks[i], el = document.getElementById('res-'+i);
+  el.textContent = side==='ours' ? b.ours : side==='theirs' ? b.theirs : b.ours+'\n'+b.theirs;
+  logAction(`Conflict block ${i+1} selected`, '');
+}
+function resolveConflict(id){
+  const f = S.unstaged.find(x=>x.id===id);
+  if(f){ f.conflict=false; f.st='M'; }
+  logAction(`Conflict resolved: ${f.path}`, `git add ${f.path}`);
+  renderAll(); if(f) showFile(f);
+}
+
+// ==================== Commit Graph ====================
+function renderGraph(){
+  const el = document.getElementById('graph');
+  let list = S.commits;
+  if(S.search){
+    const q = S.search.toLowerCase();
+    list = list.filter(c=>c.msg.toLowerCase().includes(q)||c.h.includes(q)||c.au.toLowerCase().includes(q));
+  }
+  el.innerHTML = list.map(c=>{
+    const sel = S.selCommit===c.h || S.cmpCommits.includes(c.h);
+    const lanes = ['#0969da','#cf222e','#1a7f37','#9a6700'];
+    return `<div class="graph-row ${sel?'sel':''}" onclick="selectCommit('${c.h}',event.ctrlKey||event.metaKey)" oncontextmenu="showCtx(event,'${c.h}')">
+      <div class="lane-wrap">
+        <div class="lane-line"></div>
+        <div class="lane" style="background:${lanes[c.lane%4]}"></div>
+      </div>
+      <div class="g-msg" title="${c.msg}">${escapeHtml(c.msg)}</div>
+      <div class="g-meta">${c.tg.map(t=>`<span class="g-tag">${t}</span>`).join('')}${c.br.map(b=>`<span class="g-br">${b}</span>`).join('')}</div>
+    </div>`;
+  }).join('');
+}
+
+// ==================== File & Staging Operations ====================
+function fileStage(id,isStaged){
+  const f = (isStaged ? S.staged : S.unstaged).find(x=>x.id===id);
+  if(!f) return;
+  if(isStaged){
+    S.staged = S.staged.filter(x=>x.id!==id); S.unstaged.push(f);
+    logAction(`Unstaged: ${f.path}`, `git restore --staged ${f.path}`);
+  } else {
+    S.unstaged = S.unstaged.filter(x=>x.id!==id); S.staged.push(f);
+    logAction(`Staged file: ${f.path}`, `git add ${f.path}`);
+  }
+  renderAll();
+  if(S.selFile===id){
+    const nf = [...S.unstaged,...S.staged].find(x=>x.id===id);
+    if(nf) showFile(nf); else clearRight();
+  }
+}
+function folderStage(path,isStaged,e){
+  e.stopPropagation();
+  const src = isStaged?S.staged:S.unstaged, dst = isStaged?S.unstaged:S.staged;
+  const moving = src.filter(f=>f.path.startsWith(path+'/')||f.path===path);
+  moving.forEach(f=>{ const i = src.indexOf(f); if(i>-1){ src.splice(i,1); dst.push(f); } });
+  logAction(`${isStaged?'Batch unstage':'Batch stage'} folder: ${path}`, isStaged?`git restore --staged ${path}/`:`git add ${path}/`);
+  renderAll();
+}
+function discard(id,e){
+  e?.stopPropagation?.();
+  if(!confirm('Are you sure you want to discard all changes in this file? This will restore to the last commit and cannot be undone.')) return;
+  const f = S.unstaged.find(x=>x.id===id);
+  S.unstaged = S.unstaged.filter(f=>f.id!==id);
+  if(S.selFile===id) clearRight();
+  logAction(`Discarded changes: ${f?.path}`, `git checkout -- ${f?.path}`);
+  renderAll();
+}
+function stageAll(){
+  if(!S.unstaged.length) return toast('No unstaged files');
+  S.staged.push(...S.unstaged); S.unstaged = []; S.selFile=null;
+  clearRight(); logAction('Staged all files', 'git add -A'); renderAll();
+}
+function stageFileAll(id){
+  const f = S.unstaged.find(x=>x.id===id); if(!f) return;
+  S.staged.push(f); S.unstaged = S.unstaged.filter(x=>x.id!==id);
+  logAction(`Staged file: ${f.path}`, `git add ${f.path}`);
+  renderAll();
+}
+function stageHunk(fileId,hunkIdx){
+  const f = S.unstaged.find(x=>x.id===fileId); if(!f) return;
+  logAction(`Staged hunk ${hunkIdx+1}`, `git add -p ${f.path}`);
+  fileStage(fileId,false);
+}
+function discardHunk(fileId,hunkIdx){
+  if(!confirm(`Are you sure you want to discard changes in hunk ${hunkIdx+1}? This cannot be undone.`)) return;
+  const f = S.unstaged.find(x=>x.id===fileId);
+  logAction(`Discarded hunk ${hunkIdx+1}`, `git checkout -p ${f?.path}`);
+}
+function toggleLine(filePath,num,checked){
+  S.stagedLines[filePath] = S.stagedLines[filePath] || new Set();
+  checked ? S.stagedLines[filePath].add(num) : S.stagedLines[filePath].delete(num);
+  logAction(`${checked?'Marked':'Unmarked'} line ${num} for staging`, `git add -p ${filePath}`);
+}
+function doCommit(andPush){
+  const msg = document.getElementById('commitMsg').value.trim();
+  if(!S.staged.length) return toast('Please stage files to commit first');
+  if(!msg) return toast('Please enter a commit subject');
+  const h = Math.random().toString(16).slice(2,9);
+  S.commits.unshift({h,msg:msg.split('\n')[0],au:'You',t:'just now',lane:0,parents:[S.commits[0]?.h].filter(Boolean),br:[S.branch],tg:[]});
+  S.staged=[]; document.getElementById('commitMsg').value=''; S.selFile=null;
+  clearRight(); switchTab('history');
+  logAction(`Committed successfully: ${h}`, `git commit -m "${msg.split('\n')[0]}"`);
+  if(andPush) { remote('push'); } else { renderAll(); }
+}
+
+// ==================== Sidebar / Status Bar ====================
+function renderSidebar(){
+  const el = document.getElementById('sidebar');
+  el.innerHTML = `
+    <div class="side-sec"><div class="side-head" onclick="toggleSide('br')">🌿 Local Branches <span>▾</span></div>
+      <div id="side-br">${S.branches.map(b=>`<div class="side-item ${b===S.branch?'active':''}" onclick="switchBranch('${b}',this)" title="Switch to branch ${b}; working tree files will update accordingly">
+        <span>🌿</span> ${b} ${b==='main'?'<span class="badge">2</span>':''}</div>`).join('')}</div></div>
+    <div class="side-sec"><div class="side-head" onclick="toggleSide('rm')">☁ Remotes <span>▾</span></div>
+      <div id="side-rm">${S.remoteBranches.map(r=>`<div class="side-item" title="Remote tracking branch (read-only)"><span>☁</span> ${r}</div>`).join('')}</div></div>
+    <div class="side-sec"><div class="side-head" onclick="toggleSide('tg')">🏷 Tags <span>▾</span></div>
+      <div id="side-tg">${S.tags.map(t=>`<div class="side-item"><span>🏷</span> ${t}</div>`).join('')}</div></div>
+    <div class="side-sec"><div class="side-head" onclick="toggleSide('st')">📦 Stashes <span>▾</span></div>
+      <div id="side-st">${S.stashes.map(s=>`<div class="side-item" ondblclick="popStash('${s.id}')" oncontextmenu="event.preventDefault();stashCtx(event,'${s.id}')" title="Double-click to pop stash; right-click for more actions">
+        <span>📦</span> ${s.msg} <span style="margin-left:auto;font-size:10px;color:var(--muted)">${s.time}</span></div>`).join('')}</div></div>
+  `;
+}
+function toggleSide(id){ const el = document.getElementById('side-'+id); if(el) el.style.display = el.style.display==='none'?'block':'none'; }
+function switchBranch(b,el){ S.branch=b; document.querySelectorAll('#side-br .side-item').forEach(i=>i.classList.remove('active')); el?.classList.add('active'); renderAll(); logAction(`Switched branch: ${b}`, `git checkout ${b}`); }
+function popStash(id){
+  const i = S.stashes.findIndex(s=>s.id===id); if(i<0) return;
+  const s = S.stashes.splice(i,1)[0];
+  S.unstaged.push({id:'stash-'+Date.now(),path:'stashed.patch',st:'M'});
+  logAction(`Popped stash: ${s.msg}`, `git stash pop`); renderAll();
+}
+function stashCtx(e,id){
+  const m = document.getElementById('ctxMenu');
+  m.innerHTML = `<div class="ctx-item" onclick="popStash('${id}');hideCtx()" title="Apply and delete this stash">Pop</div>
+    <div class="ctx-item" onclick="applyStash('${id}');hideCtx()" title="Apply but keep this stash">Apply</div>
+    <div class="ctx-div"></div>
+    <div class="ctx-item danger" onclick="dropStash('${id}');hideCtx()" title="Permanently delete this stash">Drop</div>`;
+  m.style.left=e.clientX+'px'; m.style.top=e.clientY+'px'; m.classList.add('show');
+}
+function applyStash(id){ logAction('Applied stash', `git stash apply`); }
+function dropStash(id){ S.stashes = S.stashes.filter(s=>s.id!==id); logAction('Dropped stash', `git stash drop`); renderAll(); }
+function hideCtx(){ document.getElementById('ctxMenu').classList.remove('show'); }
+
+// ==================== Global Rendering ====================
+function renderAll(){
+  document.getElementById('unCount').textContent = S.unstaged.length;
+  document.getElementById('stCount').textContent = S.staged.length;
+  document.getElementById('chgCount').textContent = S.unstaged.length + S.staged.length;
+  renderSidebar(); renderTreeAll(); renderGraph(); updateStatusEnv();
+}
+function switchTab(t){
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  document.querySelectorAll('.tab-body').forEach(x=>x.classList.remove('active'));
+  if(t==='changes'){ document.getElementById('tab-changes').classList.add('active'); document.getElementById('body-changes').classList.add('active'); }
+  else { document.getElementById('tab-history').classList.add('active'); document.getElementById('body-history').classList.add('active'); renderGraph(); }
+}
+function clearRight(){
+  document.getElementById('rTitle').textContent='Select a file or commit';
+  document.getElementById('rActs').innerHTML='';
+  document.getElementById('rBody').innerHTML='<div class="empty">Click a file to view diff · Click a commit for details<br><small>Ctrl+Click commits to compare two</small></div>';
+}
+
+// ==================== Helper Interactions ====================
+function setView(v){ S.diffView=v; const f=S.selFile&&[...S.unstaged,...S.staged].find(x=>x.id===S.selFile); if(f) showFile(f); }
+function showFileById(id){ const f=[...S.unstaged,...S.staged].find(x=>x.id===id); if(f) showFile(f); }
+function onSearch(q){ S.search=q; renderAll(); }
+function collapseAll(){ S.expanded.clear(); renderTreeAll(); logAction('Collapsed all folders', ''); }
+function openTerminal(){ logAction('Opened terminal', 'git status'); }
+function aiMessage(){
+  const files = [...S.unstaged,...S.staged];
+  if(!files.length) return toast('No changes to generate message');
+  const msg = `chore: update ${files.length} files (${files[0].path.split('/').pop()} etc.)`;
+  document.getElementById('commitMsg').value = msg;
+  logAction('AI generated commit message', '');
+}
+function reuseMessage(){
+  const recent = S.commits.slice(0,5);
+  if(!recent.length) return toast('No recent messages to reuse');
+  const m = prompt('Select a commit message to reuse (enter number 1-'+recent.length+'):\n\n'+recent.map((c,i)=>`${i+1}. ${c.msg}`).join('\n'));
+  const idx = parseInt(m)-1;
+  if(recent[idx]) { document.getElementById('commitMsg').value = recent[idx].msg; logAction('Reused recent commit message', ''); }
+}
+
+function selectCommit(h,ctrl){
+  if(ctrl){
+    if(S.cmpCommits.includes(h)) S.cmpCommits = S.cmpCommits.filter(x=>x!==h);
+    else { S.cmpCommits.push(h); if(S.cmpCommits.length>2) S.cmpCommits.shift(); }
+    if(S.cmpCommits.length===2) showCommitCompare(); else renderGraph();
+    return;
+  }
+  S.cmpCommits=[]; S.selCommit=h; S.selFile=null;
+  renderAll(); showCommitDetail(h);
+}
+function showCommitDetail(h){
+  const c = S.commits.find(x=>x.h===h); if(!c) return;
+  document.getElementById('rTitle').innerHTML = `<span>🔖</span><span class="path">${c.h}</span>`;
+  document.getElementById('rActs').innerHTML = `
+    <button class="btn" onclick="showCommitFiles('${h}')" title="View files in this commit">Files</button>
+    <button class="btn" onclick="showBlame(c.msg)" title="View line-by-line last modification source">Blame</button>`;
+  document.getElementById('rBody').innerHTML = `<div style="padding:20px">
+    <div style="font-family:monospace;color:var(--primary);margin-bottom:12px;font-size:14px">${c.h}</div>
+    <div style="color:var(--muted);font-size:13px;line-height:2">
+      <div>👤 ${c.au}</div><div>🕐 ${c.t}</div>
+      <div>🌿 ${c.br.join(', ')||'No branch'}</div>
+      <div>🏷 ${c.tg.join(', ')||'No tags'}</div>
+      <div>🔗 Parents: ${c.parents.length?c.parents.join(', '):'None (root commit)'}</div></div>
+    <div style="margin-top:16px;padding:12px;background:#fafbfc;border:1px solid var(--border);border-radius:6px;font-size:13px">${escapeHtml(c.msg)}</div>
+  </div>`;
+  logAction(`View commit details: ${h}`, `git show ${h}`);
+}
+function showCommitFiles(h){
+  document.getElementById('rTitle').innerHTML = `<span>📁</span><span class="path">Files in commit ${h}</span>`;
+  document.getElementById('rBody').innerHTML = `<div style="padding:8px 0">
+    <div class="tree-item" onclick="toast('Open file diff (simulated)')"><span>📄</span><span class="file-name">src/main.js</span><span class="st st-M">M</span></div>
+    <div class="tree-item" onclick="toast('Open file diff (simulated)')"><span>📄</span><span class="file-name">src/utils.js</span><span class="st st-A">A</span></div>
+  </div>`;
+  logAction(`View commit file list`, `git show --stat ${h}`);
+}
+function showCommitCompare(){
+  const [a,b] = S.cmpCommits;
+  document.getElementById('rTitle').innerHTML = `<span>⇄</span><span class="path">Compare ${a.slice(0,7)} ↔ ${b.slice(0,7)}</span>`;
+  document.getElementById('rActs').innerHTML = '<button class="btn" onclick="S.cmpCommits=[];renderGraph();clearRight()" title="Exit compare mode">Clear Compare</button>';
+  document.getElementById('rBody').innerHTML = `<div style="padding:8px 0">
+    <div class="tree-item" onclick="toast('View diff between two commits for this file')"><span>📄</span><span class="file-name">src/components/Button/Button.js</span><span class="st st-M">M</span></div>
+    <div class="tree-item" onclick="toast('View diff between two commits for this file')"><span>📄</span><span class="file-name">package.json</span><span class="st st-M">M</span></div>
+  </div>`;
+  logAction(`Comparing commits: ${a} and ${b}`, `git diff ${a}..${b}`);
+}
+function showBlame(filePath){
+  const lines = ['import React from "react";','','export function Button({ text }) {','  return <button>{text}</button>;','}'];
+  const commits = S.commits.slice(0,5);
+  document.getElementById('rTitle').innerHTML = `<span>🔍</span><span class="path">Blame · ${filePath}</span>`;
+  document.getElementById('rActs').innerHTML = '<button class="btn" onclick="renderAll();clearRight()">Close</button>';
+  document.getElementById('rBody').innerHTML = `<div>${lines.map((l,i)=>{
+    const c = commits[i % commits.length];
+    return `<div class="blame-row"><div class="blame-meta"><span class="blame-hash">${c.h}</span><span>${c.au}</span></div><div class="blame-code">${escapeHtml(l)}</div></div>`;
+  }).join('')}</div>`;
+  logAction('View file blame', `git blame ${filePath}`);
+}
+
+let ctxTarget=null;
+function showCtx(e,h){
+  e.preventDefault(); ctxTarget=h;
+  const m=document.getElementById('ctxMenu');
+  m.innerHTML=`
+    <div class="ctx-item" onclick="ctxAct('checkout')" title="Checkout this commit (detached HEAD)">↩ Checkout</div>
+    <div class="ctx-item" onclick="ctxAct('cherry-pick')" title="Copy this commit's changes to current branch">🍒 Cherry-pick</div>
+    <div class="ctx-item" onclick="ctxAct('revert')" title="Create a reverse commit to undo this commit">↩ Revert</div>
+    <div class="ctx-div"></div>
+    <div class="ctx-item" onclick="ctxAct('reset-soft')" title="Move branch pointer, keep index and working tree">🟡 Reset (Soft)</div>
+    <div class="ctx-item" onclick="ctxAct('reset-mixed')" title="Move branch pointer, reset index, keep working tree">🟠 Reset (Mixed)</div>
+    <div class="ctx-item danger" onclick="ctxAct('reset-hard')" title="Move branch pointer, discard all index and working tree changes">🔴 Reset (Hard)</div>
+    <div class="ctx-div"></div>
+    <div class="ctx-item" onclick="ctxAct('rebase-i')" title="Open interactive rebase editor">🔧 Interactive Rebase</div>
+    <div class="ctx-item" onclick="ctxAct('tag')" title="Create tag at this commit">🏷 Create Tag</div>
+  `;
+  m.style.left=e.clientX+'px'; m.style.top=e.clientY+'px'; m.classList.add('show');
+}
+function ctxAct(act){
+  hideCtx(); const h=ctxTarget; if(!h) return;
+  const c=S.commits.find(x=>x.h===h);
+  const names={checkout:'Checkout','cherry-pick':'Cherry-pick',revert:'Revert','reset-soft':'Reset(Soft)','reset-mixed':'Reset(Mixed)','reset-hard':'Reset(Hard)','rebase-i':'Interactive Rebase',tag:'Create Tag'};
+  const cmds={checkout:`git checkout ${h}`,'cherry-pick':`git cherry-pick ${h}`,revert:`git revert ${h}`,'reset-soft':`git reset --soft ${h}`,'reset-mixed':`git reset --mixed ${h}`,'reset-hard':`git reset --hard ${h}`,'rebase-i':`git rebase -i HEAD~3`,tag:`git tag <name> ${h}`};
+  
+  logAction(`Executing ${names[act]}`, cmds[act]);
+  setTimeout(()=>{
+    if(act==='cherry-pick'||act==='revert'){
+      S.commits.unshift({h:Math.random().toString(16).slice(2,9),msg:`${names[act]}: ${c.msg}`,au:'You',t:'just now',lane:0,parents:[S.commits[0]?.h].filter(Boolean),br:[S.branch],tg:[]});
+      renderAll();
+    }
+    if(act==='reset-hard'){ S.unstaged=[]; S.staged=[]; renderAll(); clearRight(); }
+  },400);
+  ctxTarget=null;
+}
+document.addEventListener('click',e=>{ if(!e.target.closest('.ctx-menu')) hideCtx(); });
+
+function openModal(type){
+  const box=document.getElementById('modalBox'), bg=document.getElementById('modalBg');
+  const M={
+    branch:{t:'🌿 New Branch',b:'New branch name: <input id="mIn" placeholder="e.g. feature/payment">',a:'createBranch'},
+    tag:{t:'🏷 Create Tag',b:'Tag name: <input id="mIn" placeholder="e.g. v1.0.0">',a:'createTag'},
+    stash:{t:'📦 Stash Current Changes',b:'All unstaged changes will be stashed and the working tree will be clean.',a:'doStash'},
+    merge:{t:'🔀 Merge Branch',b:`Select branch to merge into <b>${S.branch}</b>:<select id="mSel">${S.branches.filter(b=>b!==S.branch).map(b=>`<option>${b}</option>`).join('')}</select>`,a:'doMerge'},
+    rebase:{t:'🔄 Rebase',b:`Select base branch (current branch commits will be reapplied on it):<select id="mSel">${S.branches.filter(b=>b!==S.branch).map(b=>`<option>${b}</option>`).join('')}</select>`,a:'doRebase'},
+    amend:{t:'Amend Last Commit',b:'Staged changes will be merged into the last commit without creating a new commit.',a:'doAmend'},
+    worktree:{t:'🌳 Switch Worktree',b:`Worktree = multiple folders of the same repo, each checking out different branches, sharing .git data.<br><br>${S.worktrees.map(w=>`<div style="padding:6px 0;border-bottom:1px solid var(--border)">${w.current?'✅':'○'} ${w.path} <b>${w.branch}</b></div>`).join('')}<br>Click OK to switch to another worktree (simulated).`,a:'doWorktree'}
+  };
+  const m=M[type]; if(!m) return;
+  box.innerHTML=`<h3>${m.t}</h3><p>${m.b}</p>
+    <div class="modal-acts"><button class="btn" onclick="closeModal()">Cancel</button>
+    <button class="btn primary" onclick="execModal('${m.a}')">OK</button></div>`;
+  bg.classList.add('show');
+}
+function execModal(a){
+  const inp=document.getElementById('mIn'), sel=document.getElementById('mSel');
+  if(a==='createBranch'&&inp?.value.trim()){ 
+    S.branches.push(inp.value.trim()); renderAll(); logAction(`Created branch`, `git branch ${inp.value.trim()}`); 
+  }
+  else if(a==='createTag'&&inp?.value.trim()){ 
+    S.tags.push(inp.value.trim()); renderAll(); logAction(`Created tag`, `git tag ${inp.value.trim()}`); 
+  }
+  else if(a==='doStash'){ 
+    S.stashes.unshift({id:'s'+Date.now(),msg:'WIP: auto stash',time:'just now'}); S.unstaged=[]; renderAll(); logAction('Stashed changes', 'git stash push -m "WIP"'); 
+  }
+  else if(a==='doMerge'){ 
+    logAction(`Merging ${sel.value}`, `git merge ${sel.value}`); setTimeout(()=>logAction('Merge completed', ''),500); 
+  }
+  else if(a==='doRebase'){ 
+    logAction(`Rebasing onto ${sel.value}`, `git rebase ${sel.value}`); setTimeout(()=>logAction('Rebase completed', ''),500); 
+  }
+  else if(a==='doAmend'){ 
+    if(!S.staged.length){ toast('No staged changes to amend'); closeModal(); return; } 
+    S.staged=[]; renderAll(); logAction('Amended last commit', 'git commit --amend --no-edit'); 
+  }
+  else if(a==='doWorktree'){ 
+    const other = S.worktrees.find(w=>!w.current); if(other){ other.current=true; S.worktrees.find(w=>w.id!==other.id).current=false; S.branch=other.branch; renderAll(); logAction(`Switched worktree`, `cd ${other.path}`); } 
+  }
+  closeModal();
+}
+function closeModal(e){ if(e&&e.target!==document.getElementById('modalBg')) return; document.getElementById('modalBg').classList.remove('show'); }
+
+function remote(action) {
+  const cmds = {fetch: 'git fetch --all', pull: 'git pull', push: 'git push'};
+  logAction(`Executing ${action}...`, cmds[action]);
+  setTimeout(() => {
+    logAction(`${action} completed`, cmds[action]);
+    if(action === 'pull') {
+      S.behind = 0; renderAll();
+    }
+  }, 600);
+}
+
+function toast(msg){
+  const box=document.getElementById('toastBox'), t=document.createElement('div');
+  t.className='toast'; 
+  t.innerHTML = `<span>ℹ️</span> <span>${msg}</span>`;
+  box.append(t);
+  setTimeout(()=>{ 
+    t.style.animation = 'slideOut .2s ease forwards'; 
+    setTimeout(()=>t.remove(), 200);
+  }, 2500);
+}
+
+renderAll(); clearRight(); logAction('Ready', 'git status');
+</script>
+</body>
+</html>
