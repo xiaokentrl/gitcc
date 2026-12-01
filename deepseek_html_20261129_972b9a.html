@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Git Client · 全功能队列日志版（双栏可拖拽）</title>
+<style>
+:root{
+  --bg-base:#f6f8fa; --panel:#ffffff; --hover:#f3f4f6; --border:#d0d7de;
+  --text:#1f2328; --muted:#656d76; --primary:#0969da; --primary-h:#0550ae;
+  --success:#1a7f37; --danger:#cf222e;
+  
+  /* 状态颜色 */
+  --st-M-bg:#fff8c5; --st-M-fg:#9a6700;
+  --st-A-bg:#dafbe1; --st-A-fg:#1a7f37;
+  --st-D-bg:#ffebe9; --st-D-fg:#cf222e;
+  --st-U-bg:#fbefff; --st-U-fg:#8250df;
+  
+  /* Diff 颜色 */
+  --add-bg:#e6ffec; --add-fg:#1a7f37; --add-word:#abf2bc;
+  --del-bg:#ffebe9; --del-fg:#cf222e; --del-word:#ffc0c0;
+  
+  /* 区域背景 */
+  --bg-unstaged:#fafbfc;
+  --bg-staged:#f4fcf6;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:13px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--text);background:var(--bg-base);height:100vh;display:flex;flex-direction:column;overflow:hidden}
+button{font:inherit;cursor:pointer}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#d0d7de;border-radius:5px;border:2px solid var(--panel)}
+::-webkit-scrollbar-thumb:hover{background:#afb8c1}
+
+/* 工具栏 */
+.toolbar{height:48px;background:var(--panel);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 16px;gap:8px;flex-shrink:0;overflow-x:auto;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,0.02)}
+.tb-menu{background:none;border:1px solid transparent;font-size:18px;padding:4px 8px;border-radius:6px;cursor:pointer;color:var(--muted);display:none}
+.tb-menu:hover{background:var(--hover);color:var(--text)}
+.repo-switch{display:flex;align-items:center;gap:8px;font-weight:600;margin-right:16px;white-space:nowrap;padding:6px 12px;border-radius:6px;cursor:pointer;border:1px solid transparent;transition:all .2s;background:var(--bg-base)}
+.repo-switch:hover{border-color:var(--border);background:var(--panel)}
+.repo-switch .wt-label{font-size:11px;font-weight:500;color:var(--primary);background:#ddf4ff;padding:2px 6px;border-radius:4px}
+.tb{padding:6px 12px;border:1px solid var(--border);background:var(--panel);border-radius:6px;font-size:12px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;transition:all .15s;color:var(--text);font-weight:500}
+.tb:hover{background:var(--hover);border-color:#afb8c1}
+.tb.primary{background:var(--primary);color:#fff;border-color:var(--primary)}
+.tb.primary:hover{background:var(--primary-h)}
+.spacer{flex:1}
+.search{padding:6px 12px;border:1px solid var(--border);border-radius:6px;font-size:12px;width:220px;outline:none;transition:border .2s;background:var(--bg-base)}
+.search:focus{border-color:var(--primary);background:var(--panel);box-shadow:0 0 0 3px rgba(9,105,218,0.15)}
+
+/* ==================== 双列布局 ==================== */
+.main{display:flex;flex:1;overflow:hidden;position:relative;background:var(--panel)}
+
+/* 通用分隔条（横向拖动改变宽度） */
+.resizer{width:6px;background:transparent;cursor:col-resize;flex-shrink:0;z-index:10;transition:background .2s;position:relative}
+.resizer:hover, .resizer.active{background:var(--primary)}
+.resizer::after{content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:2px;height:24px;background:var(--border);border-radius:1px;opacity:0.6}
+.resizer:hover::after{opacity:1;background:#fff}
+
+/* 纵向分隔条（左列内部上下拖动） */
+.v-resizer{height:6px;background:transparent;cursor:row-resize;flex-shrink:0;z-index:10;transition:background .2s;position:relative}
+.v-resizer:hover, .v-resizer.active{background:var(--primary)}
+.v-resizer::after{content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);height:2px;width:24px;background:var(--border);border-radius:1px;opacity:0.6}
+.v-resizer:hover::after{opacity:1;background:#fff}
+
+/* 左列：上方工作区 + 下方导航区，整体宽度可拖 */
+.left{width:420px;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0;min-width:10px;overflow:hidden}
+.left-top{flex:1;min-height:120px;display:flex;flex-direction:column;overflow:hidden;background:var(--panel)}
+.left-bottom{height:240px;flex-shrink:0;overflow-y:auto;background:var(--panel)}
+
+/* 左列上方：标签页 + 工作区 */
+.tabs{display:flex;border-bottom:1px solid var(--border);background:var(--panel);flex-shrink:0;overflow-x:auto}
+.tab{padding:12px 20px;cursor:pointer;font-size:13px;font-weight:600;color:var(--muted);border-bottom:2px solid transparent;display:flex;align-items:center;gap:8px;transition:all .2s;white-space:nowrap;flex-shrink:0}
+.tab.active{color:var(--text);border-bottom-color:var(--primary)}
+.tab-body{flex:1;overflow-y:auto;display:none;flex-direction:column;min-height:0}
+.tab-body.active{display:flex}
+
+/* 提交输入区 */
+.commit-box{padding:16px;border-bottom:1px solid var(--border);background:var(--panel);flex-shrink:0}
+.commit-box textarea{width:100%;padding:10px;border:1px solid var(--border);border-radius:6px;font:inherit;resize:vertical;min-height:64px;max-height:40vh;outline:none;margin-bottom:10px;transition:border .2s;box-shadow:inset 0 1px 2px rgba(0,0,0,0.02)}
+.commit-box textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(9,105,218,0.15)}
+.commit-actions{display:flex;gap:8px;flex-wrap:wrap}
+.btn{padding:6px 14px;border:1px solid var(--border);background:var(--panel);border-radius:6px;font-weight:500;font-size:12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:all .15s;color:var(--text)}
+.btn:hover{background:var(--hover);border-color:#afb8c1}
+.btn.primary{background:var(--primary);color:#fff;border-color:var(--primary);box-shadow:0 1px 2px rgba(9,105,218,0.2)}
+.btn.primary:hover{background:var(--primary-h)}
+.btn.danger{color:var(--danger);border-color:rgba(207,34,46,0.4)}
+.btn.danger:hover{background:var(--st-D-bg)}
+
+/* 分区标题栏 */
+.sec-head{padding:10px 16px;font-size:12px;font-weight:700;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:5;border-bottom:1px solid var(--border)}
+.sec-head.unstaged{background:var(--bg-unstaged);color:var(--muted)}
+.sec-head.staged{background:var(--bg-staged);color:var(--success)}
+
+/* 文件树 */
+.tree{list-style:none;padding:4px 0;overflow:hidden}
+.tree.unstaged-list{background:var(--bg-unstaged)}
+.tree.staged-list{background:var(--bg-staged)}
+.tree ul{list-style:none;padding-left:18px;position:relative;display:block}
+.tree ul::before{content:"";position:absolute;top:0;bottom:0;left:8px;border-left:1px solid #e1e4e8}
+.tree-item{display:flex;align-items:center;padding:6px 16px;cursor:pointer;font-size:12px;gap:8px;user-select:none;position:relative;transition:background .1s;min-width:0;border-left:2px solid transparent}
+.tree-item:hover{background:rgba(0,0,0,0.04)}
+.tree-item.selected{background:#ddf4ff;border-left-color:var(--primary)}
+.tree-item input[type=checkbox]{accent-color:var(--primary);cursor:pointer;flex-shrink:0;width:15px;height:15px}
+.caret{width:16px;text-align:center;font-size:10px;color:var(--muted);flex-shrink:0;transition:transform .15s;display:inline-block;transform-origin:center}
+.caret.open{transform:rotate(90deg)}
+.file-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+
+/* 增强的状态标签 */
+.status-badge{font-weight:700;font-size:10px;padding:2px 6px;border-radius:4px;flex-shrink:0;font-family:monospace}
+.st-M{background:var(--st-M-bg);color:var(--st-M-fg)}
+.st-A{background:var(--st-A-bg);color:var(--st-A-fg)}
+.st-D{background:var(--st-D-bg);color:var(--st-D-fg)}
+.st-U{background:var(--st-U-bg);color:var(--st-U-fg)}
+
+/* 文件夹聚合状态提示 */
+.folder-stats{display:flex;gap:4px;margin-left:auto;font-size:10px;font-weight:600;opacity:0.8}
+.folder-stats span{padding:1px 4px;border-radius:3px}
+
+.row-acts{display:none;gap:4px;margin-left:8px;flex-shrink:0}
+.tree-item:hover .row-acts{display:flex}
+.rb{background:none;border:none;font-size:14px;padding:2px 4px;border-radius:4px;color:var(--muted);transition:all .1s}
+.rb:hover{background:rgba(0,0,0,0.1);color:var(--text)}
+
+/* 提交图 */
+.graph-row{display:flex;align-items:center;padding:8px 16px;cursor:pointer;border-bottom:1px solid #f0f2f5;font-size:12px;gap:10px;transition:background .1s}
+.graph-row:hover{background:var(--hover)}
+.graph-row.sel{background:#ddf4ff}
+.lane-wrap{width:16px;height:16px;display:flex;align-items:center;justify-content:center;flex-shrink:0;position:relative}
+.lane{width:10px;height:10px;border-radius:50%;z-index:2;border:2px solid var(--panel)}
+.lane-line{position:absolute;top:-8px;bottom:-8px;left:7px;width:1.5px;background:#d0d7de;z-index:1}
+.g-msg{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.g-meta{color:var(--muted);font-size:10px;white-space:nowrap;display:flex;gap:6px;align-items:center;flex-shrink:0}
+.g-tag{background:#fff8c5;color:#9a6700;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;border:1px solid #f0e6b0}
+.g-br{color:var(--primary);font-size:10px;font-weight:600;background:#ddf4ff;padding:1px 6px;border-radius:4px}
+
+/* 左列下方：导航（分支 / 远程 / 标签 / 储藏） */
+.sidebar{width:100%;background:var(--panel);overflow:visible;flex-shrink:0;min-width:0}
+.side-sec{border-bottom:1px solid var(--border)}
+.side-head{padding:10px 16px;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;display:flex;justify-content:space-between;cursor:pointer;user-select:none;letter-spacing:0.5px}
+.side-head:hover{background:var(--hover)}
+.side-item{padding:6px 16px 6px 28px;display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;transition:background .1s;border-left:3px solid transparent}
+.side-item:hover{background:var(--hover)}
+.side-item.active{background:#ddf4ff;color:var(--primary);font-weight:600;border-left-color:var(--primary)}
+.badge{margin-left:auto;background:#e1e4e8;padding:1px 6px;border-radius:10px;font-size:10px;font-weight:700;color:var(--muted)}
+
+/* 右列：详情 / Diff */
+.right{flex:1;background:var(--panel);display:flex;flex-direction:column;min-width:10px;overflow:hidden}
+.right-head{padding:12px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;background:var(--panel);gap:12px;flex-wrap:wrap;box-shadow:0 1px 2px rgba(0,0,0,0.02);z-index:2}
+.right-title{font-weight:600;font-size:14px;display:flex;align-items:center;gap:10px;min-width:0}
+.right-title .path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.right-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex-shrink:0}
+.right-acts .btn{padding:5px 12px;font-size:12px}
+.right-body{flex:1;overflow:auto;display:flex;flex-direction:column;background:#fafbfc}
+
+/* Diff 对比 */
+.diff-wrap{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;line-height:1.6;flex:1;overflow:auto;min-width:0}
+.diff-split{display:grid;grid-template-columns:1fr 1fr;min-width:600px;background:var(--panel)}
+.diff-pane{border-right:1px solid var(--border);overflow-x:auto}
+.diff-pane:last-child{border-right:none}
+.d-line{display:flex;white-space:pre;transition:background .1s}
+.d-line:hover{background:rgba(0,0,0,0.02)}
+.d-line.hl-add{background:var(--add-bg)} .d-line.hl-del{background:var(--del-bg)}
+.d-num{width:44px;min-width:44px;text-align:right;padding-right:8px;color:#8c959f;background:#fafbfc;border-right:1px solid var(--border);user-select:none;display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-shrink:0}
+.d-num input{accent-color:var(--primary);cursor:pointer;width:12px;height:12px}
+.d-code{padding:0 12px;flex:1;overflow:hidden;min-width:0}
+.d-line.hl-add .d-code{color:var(--add-fg)} .d-line.hl-del .d-code{color:var(--del-fg)}
+.w-add{background:var(--add-word);border-radius:2px;padding:0 2px} .w-del{background:var(--del-word);border-radius:2px;padding:0 2px}
+.hunk-head{background:#f0f4ff;border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:6px 12px;font-size:11px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.hunk-acts{display:flex;gap:6px}
+.hunk-acts button{font-size:10px;padding:3px 10px;border:1px solid var(--border);background:var(--panel);border-radius:4px;cursor:pointer;transition:all .1s;font-weight:600}
+.hunk-acts button:hover{background:var(--hover)}
+.hunk-acts .stage-btn{color:var(--success);border-color:#b4e2c4} .hunk-acts .stage-btn:hover{background:var(--st-A-bg)}
+.hunk-acts .discard-btn{color:var(--danger);border-color:#f8c9c9} .hunk-acts .discard-btn:hover{background:var(--st-D-bg)}
+
+/* 冲突解决 */
+.conflict-grid{display:grid;grid-template-columns:1fr 1fr 1fr;min-width:800px;font-family:monospace;font-size:12px;background:var(--panel)}
+.conflict-col{border-right:1px solid var(--border);display:flex;flex-direction:column}
+.conflict-col:last-child{border-right:none}
+.conflict-head{padding:10px 12px;font-weight:700;font-size:12px;background:#fff8e6;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;flex-shrink:0}
+.conflict-head.ours{background:#ddf4ff} .conflict-head.theirs{background:#fbefff} .conflict-head.result{background:#dafbe1}
+.conflict-block{padding:12px;border-bottom:1px solid #f0f2f5;white-space:pre-wrap;word-break:break-all;min-height:40px}
+.conflict-choice{display:flex;gap:6px;padding:8px 12px;background:#fafbfc;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.conflict-choice button{font-size:11px;padding:4px 10px;border:1px solid var(--border);background:var(--panel);border-radius:4px;cursor:pointer;font-weight:500}
+.conflict-choice button:hover{background:var(--hover);border-color:#afb8c1}
+
+/* Blame */
+.blame-row{display:flex;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.7;border-bottom:1px solid #f0f2f5}
+.blame-meta{display:flex;gap:8px;padding:0 10px;color:var(--muted);background:#fafbfc;border-right:1px solid var(--border);flex-shrink:0;font-size:11px}
+.blame-hash{color:var(--primary);font-weight:600}
+.blame-code{padding:0 12px;white-space:pre;overflow-x:auto}
+
+/* ==================== 底部队列日志区域 ==================== */
+.bottom-panel-wrapper{display:flex;flex-direction:column;flex-shrink:0;border-top:1px solid var(--border);background:var(--panel);z-index:100}
+
+/* 状态栏 (精简版) */
+.statusbar{height:36px;display:flex;align-items:center;padding:0 16px;font-size:12px;color:var(--text);gap:16px;flex-wrap:wrap;background:var(--bg-base);border-bottom:1px solid var(--border)}
+.status-log{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px;color:var(--muted);min-width:150px}
+.status-cmd{background:#f0f4ff;color:var(--primary);padding:3px 10px;border-radius:6px;font-family:ui-monospace,Consolas,monospace;font-weight:600;font-size:11px;border:1px solid rgba(9,105,218,0.2);white-space:nowrap;max-width:40%;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
+.status-cmd::before{content:"$";color:var(--muted);font-weight:400}
+.status-env{display:flex;gap:16px;font-weight:500;color:var(--muted);white-space:nowrap}
+.status-env span{display:flex;align-items:center;gap:6px}
+.toggle-log-btn{background:var(--panel);border:1px solid var(--border);padding:4px 10px;border-radius:6px;cursor:pointer;font-size:11px;font-weight:600;display:flex;align-items:center;gap:6px;transition:all .2s}
+.toggle-log-btn:hover{background:var(--hover)}
+.toggle-log-btn .arrow{transition:transform .3s}
+.toggle-log-btn.expanded .arrow{transform:rotate(180deg)}
+
+/* 队列日志面板 */
+.queue-panel{height:0;overflow:hidden;transition:height 0.3s cubic-bezier(0.16, 1, 0.3, 1);display:flex;flex-direction:column;background:var(--panel)}
+.queue-panel.expanded{height:240px}
+.queue-header{padding:8px 16px;background:#fafbfc;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600}
+.queue-list{flex:1;overflow-y:auto;padding:8px 16px;font-family:ui-monospace,Consolas,monospace;font-size:11px;display:flex;flex-direction:column;gap:4px}
+.log-item{display:grid;grid-template-columns:65px 90px 1fr 120px 60px;gap:12px;padding:6px 8px;border-bottom:1px solid #f0f2f5;align-items:center;border-radius:4px}
+.log-item:hover{background:var(--hover)}
+.log-time{color:var(--muted)}
+.log-action{font-weight:700;display:flex;align-items:center;gap:4px}
+.log-cmd{color:var(--primary);background:#f0f4ff;padding:2px 6px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log-desc{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log-status{font-weight:700;text-align:right;display:flex;align-items:center;justify-content:flex-end;gap:4px}
+.log-success{color:var(--success)} .log-running{color:var(--primary)} .log-error{color:var(--danger)}
+.clear-log-btn{font-size:11px;color:var(--danger);cursor:pointer;background:none;border:none;font-weight:600}
+.clear-log-btn:hover{text-decoration:underline}
+
+/* 弹窗与提示 */
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:9999;display:none;align-items:center;justify-content:center;backdrop-filter:blur(2px)}
+.modal-bg.show{display:flex}
+.modal{background:var(--panel);border-radius:8px;padding:24px;width:90vw;max-width:500px;max-height:90vh;overflow-y:auto;box-shadow:0 12px 40px rgba(0,0,0,.2)}
+.modal h3{font-size:16px;margin-bottom:16px;display:flex;align-items:center;gap:8px;font-weight:600}
+.modal p{font-size:13px;color:var(--muted);margin-bottom:20px;line-height:1.6}
+.modal input,.modal select{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:6px;margin-bottom:20px;font:inherit;outline:none;transition:border .2s;background:var(--bg-base)}
+.modal input:focus,.modal select:focus{border-color:var(--primary);background:var(--panel);box-shadow:0 0 0 3px rgba(9,105,218,0.15)}
+.modal-acts{display:flex;justify-content:flex-end;gap:10px;margin-top:8px}
+
+.ctx-menu{position:fixed;background:var(--panel);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.15);z-index:9000;padding:6px;min-width:180px;display:none}
+.ctx-menu.show{display:block}
+.ctx-item{padding:8px 12px;font-size:12px;border-radius:6px;cursor:pointer;display:flex;gap:10px;align-items:center;transition:background .1s;font-weight:500}
+.ctx-item:hover{background:var(--hover)}
+.ctx-item.danger{color:var(--danger)}
+.ctx-item.danger:hover{background:var(--st-D-bg)}
+.ctx-div{height:1px;background:var(--border);margin:6px 0}
+
+.toast-box{position:fixed;bottom:56px;right:24px;z-index:10000;display:flex;flex-direction:column;gap:10px;align-items:flex-end;pointer-events:none}
+.toast{background:#1f2328;color:#fff;padding:12px 18px;border-radius:8px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,0.25);animation:slideIn .3s cubic-bezier(0.16, 1, 0.3, 1);max-width:360px;display:flex;align-items:center;gap:10px;pointer-events:auto;border:1px solid #30363d}
+@keyframes slideIn{from{opacity:0;transform:translateX(30px)}to{opacity:1;transform:translateX(0)}}
+@keyframes slideOut{to{opacity:0;transform:translateX(30px)}}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(9,105,218,0.4)}50%{box-shadow:0 0 0 6px rgba(9,105,218,0)}}
+.empty{padding:60px 20px;text-align:center;color:var(--muted);font-size:13px;line-height:1.8}
+
+/* 小屏适配：左列变为抽屉 */
+@media (max-width: 1100px) {
+  .tb-menu{display:block;}
+  .left{position:fixed;left:0;top:48px;bottom:0;z-index:1000;box-shadow:4px 0 16px rgba(0,0,0,0.1);transform:translateX(-100%);width:320px !important;transition:transform .3s ease;border-right:1px solid var(--border)}
+  .left.open{transform:translateX(0);}
+  #resizer1{display:none;}
+  .v-resizer{display:none;}
+  .sidebar-overlay{position:fixed;inset:48px 0 0 0;background:rgba(0,0,0,0.3);z-index:999;display:none;}
+  .sidebar-overlay.show{display:block;}
+  .toolbar .tb { padding: 6px 10px; }
+}
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <button class="tb-menu" onclick="toggleSidebar()" title="展开/收起左列">☰</button>
+  <div class="repo-switch" title="切换工作树：同一仓库的不同文件夹" onclick="openModal('worktree')">
+    📁 github-net <span class="wt-label" id="wtLabel">main</span>
+  </div>
+  <button class="tb" onclick="remote('fetch')" title="从远程下载最新提交，但不合并">⬇ Fetch</button>
+  <button class="tb" onclick="remote('pull')" title="下载远程更新并合并到当前分支">⬇ Pull</button>
+  <button class="tb primary" onclick="remote('push')" title="把本地提交上传到远程仓库">⬆ Push</button>
+  <button class="tb" onclick="openModal('branch')" title="新建分支">🌿 分支</button>
+  <button class="tb" onclick="openModal('tag')" title="在 HEAD 创建标签">🏷 标签</button>
+  <button class="tb" onclick="openModal('stash')" title="把未提交的修改临时存起来">📦 储藏</button>
+  <button class="tb" onclick="openModal('merge')" title="把另一个分支的提交合并到当前分支">🔀 合并</button>
+  <button class="tb" onclick="openModal('rebase')" title="把你的提交重新应用到另一个基底上">🔄 变基</button>
+  <div class="spacer"></div>
+  <input class="search" id="searchInput" placeholder="搜索文件或提交..." oninput="onSearch(this.value)" title="同时过滤文件树和提交图">
+  <button class="tb" onclick="openTerminal()" title="打开模拟终端">💻</button>
+  <button class="tb" onclick="aiMessage()" title="根据当前更改生成提交消息">🤖 AI</button>
+</div>
+
+<!-- ==================== 双列主界面 ==================== -->
+<div class="main">
+  <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+
+  <!-- 左列：上方工作区（更改 / 提交图） + 纵向可拖分隔 + 下方导航（分支 / 远程 / 标签 / 储藏） -->
+  <div class="left" id="leftPanel">
+    <div class="left-top" id="leftTop">
+      <div class="tabs">
+        <div class="tab active" id="tab-changes" onclick="switchTab('changes')">📝 更改 <span class="badge" id="chgCount" style="background:#ddf4ff;color:var(--primary)">0</span></div>
+        <div class="tab" id="tab-history" onclick="switchTab('history')">🕸 提交图</div>
+      </div>
+      <div class="tab-body active" id="body-changes">
+        <div class="commit-box">
+          <textarea id="commitMsg" placeholder="提交主题（必填）&#10;&#10;详细描述（可选）" title="输入提交消息。第一行是主题，空一行后可写正文"></textarea>
+          <div class="commit-actions">
+            <button class="btn" onclick="stageAll()" title="把所有未暂存文件移入已暂存区 (git add -A)">全部暂存</button>
+            <button class="btn" onclick="reuseMessage()" title="从最近提交中选一条消息复用">📋 复用</button>
+            <button class="btn" onclick="openModal('amend')" title="用暂存区内容替换最后一次提交">修订</button>
+            <button class="btn primary" onclick="doCommit(false)" title="把已暂存的文件提交到当前分支">提交</button>
+            <button class="btn" onclick="doCommit(true)" title="提交后立即推送到远程">提交并推送</button>
+          </div>
+        </div>
+        
+        <div class="sec-head unstaged">
+          <span>未暂存更改 (<span id="unCount">0</span>)</span>
+          <span style="cursor:pointer;font-weight:500;color:var(--primary)" onclick="collapseAll()" title="收起所有文件夹">折叠全部</span>
+        </div>
+        <ul class="tree unstaged-list" id="unTree"></ul>
+        
+        <div class="sec-head staged">
+          <span>已暂存更改 (<span id="stCount">0</span>)</span>
+        </div>
+        <ul class="tree staged-list" id="stTree"></ul>
+      </div>
+      <div class="tab-body" id="body-history"><div id="graph"></div></div>
+    </div>
+
+    <div class="v-resizer" id="vResizer"></div>
+
+    <div class="left-bottom" id="leftBottom">
+      <div class="sidebar" id="sidebar"></div>
+    </div>
+  </div>
+
+  <div class="resizer" id="resizer1"></div>
+
+  <!-- 右列：详情 / Diff -->
+  <div class="right" id="rightPanel">
+    <div class="right-head">
+      <div class="right-title" id="rTitle">请选择文件或提交</div>
+      <div class="right-acts" id="rActs"></div>
+    </div>
+    <div class="right-body" id="rBody">
+      <div class="empty">点击文件查看差异 · 点击提交查看详情<br><small>Ctrl+点击提交可选中两个进行对比</small></div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 底部区域 (状态栏 + 队列日志) ==================== -->
+<div class="bottom-panel-wrapper">
+  <!-- 队列日志面板 -->
+  <div class="queue-panel" id="queuePanel">
+    <div class="queue-header">
+      <span>📋 操作队列历史 (最近100条)</span>
+      <button class="clear-log-btn" onclick="clearLogs()">清空记录</button>
+    </div>
+    <div class="queue-list" id="queueList">
+      <!-- 动态注入日志 -->
+    </div>
+  </div>
+
+  <!-- 状态栏 -->
+  <div class="statusbar">
+    <div class="status-log"><span style="color:var(--success);font-size:14px">●</span> <span id="logText">系统就绪</span></div>
+    <div class="status-cmd" id="cmdText">git status</div>
+    <div class="status-env">
+      <span id="statusBranch">🌿 main</span>
+      <span id="statusAhead">↑0 ↓0</span>
+      <span>Git 2.43.0</span>
+    </div>
+    <button class="toggle-log-btn" id="toggleLogBtn" onclick="toggleQueuePanel()">
+      <span>查看队列</span> <span class="arrow">▲</span>
+    </button>
+  </div>
+</div>
+
+<div class="ctx-menu" id="ctxMenu"></div>
+<div class="modal-bg" id="modalBg" onclick="closeModal(event)"><div class="modal" id="modalBox"></div></div>
+<div class="toast-box" id="toastBox"></div>
+
+<script>
+// ==================== 数据状态 ====================
+const S = {
+  branch:'main',
+  worktrees:[
+    {id:'wt1',path:'~/projects/github-net',branch:'main',current:true},
+    {id:'wt2',path:'~/projects/github-net-login',branch:'feature/login',current:false}
+  ],
+  branches:['main','feature/login','bugfix/issue-42'],
+  tags:['v0.1.22','v0.1.21','v0.1.20'],
+  stashes:[{id:'s1',msg:'WIP: 临时修改',time:'3天前'}],
+  remoteBranches:['origin/main','origin/develop'],
+  ahead:0,behind:0,
+  unstaged:[
+    {id:'f1',path:'build/linux/nfpm/nfpm.yaml',st:'M'},
+    {id:'f2',path:'src/components/Button/Button.js',st:'M'},
+    {id:'f3',path:'src/utils/format.js',st:'A'},
+    {id:'f4',path:'src/legacy/old.js',st:'D'},
+    {id:'f5',path:'src/legacy/conflict.js',st:'U',conflict:true},
+    {id:'f6',path:'README.md',st:'M'},
+    {id:'f7',path:'package.json',st:'M'}
+  ],
+  staged:[{id:'f8',path:'vite.config.js',st:'M'}],
+  commits:[
+    {h:'f6ef778',msg:'版本升到 0.1.22（冗余写入），备齐发布说明',au:'xiaokentrl',t:'11-17 02:20',lane:0,parents:['a15441f'],br:['main','origin/main'],tg:['v0.1.22']},
+    {h:'m1e2f3a',msg:'Merge branch feature/login into main',au:'xiaokentrl',t:'11-17 02:15',lane:0,parents:['a15441f','c3d4e5f'],br:['main'],tg:[]},
+    {h:'a15441f',msg:'P3 全部冗余写入落地：执行器接回 usableAllFor',au:'xiaokentrl',t:'11-17 02:12',lane:0,parents:['979d2c9'],br:[],tg:[]},
+    {h:'c3d4e5f',msg:'登录页表单校验与错误提示',au:'dev2',t:'11-17 01:55',lane:1,parents:['a473eb7'],br:['feature/login'],tg:[]},
+    {h:'979d2c9',msg:'版本升到 0.1.21（Toast 出厂默认修复）',au:'xiaokentrl',t:'11-17 01:59',lane:0,parents:['a473eb7'],br:[],tg:['v0.1.21']},
+    {h:'a473eb7',msg:'三处注释措辞同步 Toast 语义',au:'xiaokentrl',t:'11-17 01:49',lane:1,parents:['063f2af'],br:[],tg:[]},
+    {h:'063f2af',msg:'Toast 重写复核修复：出厂默认翻转显示',au:'xiaokentrl',t:'11-17 01:48',lane:1,parents:['2805b9a'],br:[],tg:[]},
+    {h:'2805b9a',msg:'提示模块重写：常驻提示面板 + 强制 Toast',au:'xiaokentrl',t:'11-17 01:35',lane:0,parents:['b3c4ed9'],br:[],tg:[]},
+    {h:'b3c4ed9',msg:'版本升到 0.1.20（检测升级层主动触发）',au:'xiaokentrl',t:'11-17 01:16',lane:0,parents:[],br:[],tg:['v0.1.20']}
+  ],
+  expanded:new Set(['build','src','build/linux']),
+  selFile:null, selCommit:null, cmpCommits:[],
+  search:'', diffView:'split', ignoreWs:false, stagedLines:{},
+  logs: [] // 核心：操作队列
+};
+
+function toggleSidebar() {
+  const left = document.getElementById('leftPanel');
+  const overlay = document.getElementById('sidebarOverlay');
+  left.classList.toggle('open');
+  overlay.classList.toggle('show');
+}
+
+// ==================== 队列日志系统 ====================
+function toggleQueuePanel() {
+  const panel = document.getElementById('queuePanel');
+  const btn = document.getElementById('toggleLogBtn');
+  panel.classList.toggle('expanded');
+  btn.classList.toggle('expanded');
+}
+
+function clearLogs() {
+  S.logs = [];
+  document.getElementById('queueList').innerHTML = '';
+}
+
+// 核心记录函数：强制入队
+function addLog(action, cmd, desc, status = 'success') {
+  const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  const log = { time, action, cmd, desc, status, id: Date.now() + Math.random() };
+  
+  // 限制队列长度 100
+  S.logs.push(log);
+  if (S.logs.length > 100) S.logs.shift();
+
+  // 更新 DOM
+  const list = document.getElementById('queueList');
+  const div = document.createElement('div');
+  div.className = 'log-item';
+  
+  const statusHtml = status === 'success' ? '<span class="log-success">✅ 成功</span>' 
+                   : status === 'running' ? '<span class="log-running">⏳ 执行中</span>' 
+                   : '<span class="log-error">❌ 失败</span>';
+
+  div.innerHTML = `
+    <div class="log-time">${time}</div>
+    <div class="log-action">${action}</div>
+    <div class="log-cmd">${cmd || '-'}</div>
+    <div class="log-desc" title="${desc}">${desc}</div>
+    <div class="log-status">${statusHtml}</div>
+  `;
+  
+  // 插入到最上面（最新在上面）
+  list.insertBefore(div, list.firstChild);
+
+  // 更新底部状态栏
+  document.getElementById('logText').textContent = `${action} - ${desc}`;
+  document.getElementById('cmdText').textContent = cmd || 'git status';
+
+  // 弹出 Toast 通知
+  toast(`${action}: ${desc}`);
+
+  // 如果是第一次产生日志且面板未展开，自动提示（但不强制展开）
+  if (S.logs.length === 1) {
+    const btn = document.getElementById('toggleLogBtn');
+    btn.style.animation = 'pulse 2s infinite';
+    setTimeout(() => btn.style.animation = '', 5000);
+  }
+}
+
+// 替代原有的 logAction，统一走 addLog
+function logAction(msg, cmd, desc = '') {
+  addLog('操作', cmd, desc || msg, 'success');
+}
+
+function updateStatusEnv() {
+  document.getElementById('statusBranch').textContent = `🌿 ${S.branch}`;
+  document.getElementById('statusAhead').textContent = `↑${S.ahead} ↓${S.behind}`;
+  document.getElementById('wtLabel').textContent = S.branch;
+}
+
+// ==================== 横向拖拽（左列 / 右列） ====================
+function initResizer(resizerId, leftPanelId, rightPanelId) {
+  const resizer = document.getElementById(resizerId);
+  const leftPanel = document.getElementById(leftPanelId);
+  let startX, startWidthLeft;
+
+  resizer.addEventListener('mousedown', function(e) {
+    startX = e.clientX;
+    startWidthLeft = leftPanel.offsetWidth;
+    resizer.classList.add('active');
+    document.documentElement.addEventListener('mousemove', onMouseMove);
+    document.documentElement.addEventListener('mouseup', onMouseUp);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    e.preventDefault();
+  });
+
+  function onMouseMove(e) {
+    const dx = e.clientX - startX;
+    const newWidth = Math.max(10, startWidthLeft + dx); 
+    leftPanel.style.width = `${newWidth}px`;
+  }
+
+  function onMouseUp() {
+    resizer.classList.remove('active');
+    document.documentElement.removeEventListener('mousemove', onMouseMove);
+    document.documentElement.removeEventListener('mouseup', onMouseUp);
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  }
+}
+
+// ==================== 纵向拖拽（左列内部：工作区 / 导航区） ====================
+function initVResizer(resizerId, bottomId) {
+  const resizer = document.getElementById(resizerId);
+  const bottom = document.getElementById(bottomId);
+  const parent = bottom.parentElement;
+  let startY, startH;
+
+  resizer.addEventListener('mousedown', function(e) {
+    startY = e.clientY;
+    startH = bottom.offsetHeight;
+    resizer.classList.add('active');
+    document.documentElement.addEventListener('mousemove', onMouseMove);
+    document.documentElement.addEventListener('mouseup', onMouseUp);
+    document.body.style.cursor = 'row-resize';
+    document.body.style.userSelect = 'none';
+    e.preventDefault();
+  });
+
+  function onMouseMove(e) {
+    const dy = e.clientY - startY;
+    const maxH = parent.clientHeight - 120;
+    const newH = Math.max(24, Math.min(maxH, startH - dy));
+    bottom.style.height = `${newH}px`;
+  }
+
+  function onMouseUp() {
+    resizer.classList.remove('active');
+    document.documentElement.removeEventListener('mousemove', onMouseMove);
+    document.documentElement.removeEventListener('mouseup', onMouseUp);
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  }
+}
+
+initResizer('resizer1', 'leftPanel', 'rightPanel');
+initVResizer('vResizer', 'leftBottom');
+
+// ==================== Diff 构建 ====================
+function buildDiff(path){
+  const map = {
+    'build/linux/nfpm/nfpm.yaml':[
+      {header:'@@ -8,7 +8,7 @@',
+       ctx:[[8,'platform: "linux"'],[9,'# version 由 scripts/version.sh 同步']],
+       del:[[11,'version: "0.1.21"']],add:[[11,'version: "0.1.22"']],
+       post:[[12,'section: "default"'],[13,'priority: "extra"']], words:{del:['0.1.21'],add:['0.1.22']}}
+    ],
+    'src/components/Button/Button.js':[
+      {header:'@@ -1,5 +1,5 @@',
+       ctx:[[1,'import React from "react";'],[2,'']],
+       del:[[3,'export function Button() {'],[4,'  return <button>Click</button>;']],
+       add:[[3,'export function Button({ text = "Click" }) {'],[4,'  return <button className="btn">{text}</button>;']],
+       post:[[5,'}']],words:{del:['Button()'],add:['Button({ text = "Click" })']}}
+    ],
+    'src/utils/format.js':[
+      {header:'@@ -0,0 +1,3 @@',ctx:[],del:[],
+       add:[[1,'export function formatDate(d) {'],[2,'  return new Date(d).toLocaleDateString();'],[3,'}']],
+       post:[],words:{del:[],add:[]}}
+    ],
+    'src/legacy/old.js':[
+      {header:'@@ -1,4 +1,2 @@',
+       ctx:[[1,'// 旧版工具函数']],
+       del:[[2,'export function oldFn() {}'],[3,'export const legacy = true;']],
+       add:[],post:[[4,'']],words:{del:['oldFn','legacy'],add:[]}}
+    ],
+    'src/legacy/conflict.js':[
+      {header:'@@ -1,5 +1,5 @@',
+       ctx:[[1,'import { util } from "./util";']],
+       del:[[3,'const VERSION = "1.0.0";'],[4,'export default function init() { return VERSION; }']],
+       add:[[3,'const VERSION = "2.0.0";'],[4,'export default function init(options) { return { VERSION, options }; }']],
+       post:[],words:{del:['1.0.0','return VERSION'],add:['2.0.0','{ VERSION, options }']}}
+    ]
+  };
+  return map[path] || [{header:'@@ -1,2 +1,2 @@',ctx:[[1,`// ${path} 原始`]],del:[[2,'// 旧']],add:[[2,'// 新']],post:[],words:{del:['旧'],add:['新']}}];
+}
+
+function escapeHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function wordHL(code,words,type){
+  let out = escapeHtml(code);
+  (words||[]).forEach(w=>{ if(!w) return; out = out.replaceAll(escapeHtml(w),`<span class="${type==='del'?'w-del':'w-add'}">${escapeHtml(w)}</span>`); });
+  return out;
+}
+
+function pairLines(hunk){
+  const left=[], right=[];
+  hunk.ctx.forEach(([n,c])=>{ left.push({t:'ctx',n,c}); right.push({t:'ctx',n,c}); });
+  const max = Math.max(hunk.del.length, hunk.add.length);
+  for(let i=0;i<max;i++){
+    const d = hunk.del[i], a = hunk.add[i];
+    left.push(d ? {t:'del',n:d[0],c:d[1]} : {t:'empty'});
+    right.push(a ? {t:'add',n:a[0],c:a[1]} : {t:'empty'});
+  }
+  hunk.post.forEach(([n,c])=>{ left.push({t:'ctx',n,c}); right.push({t:'ctx',n,c}); });
+  return {left,right};
+}
+
+// ==================== 树状结构渲染 ====================
+function buildTree(files){
+  const root = {};
+  files.forEach(f=>{
+    if(S.search && !f.path.toLowerCase().includes(S.search.toLowerCase())) return;
+    const parts = f.path.split('/'); let cur = root;
+    parts.forEach((p,i)=>{
+      if(i===parts.length-1) cur[p] = {...f,isFile:true};
+      else { if(!cur[p]) cur[p] = {isFile:false,children:{}}; cur = cur[p].children; }
+    });
+  });
+  return root;
+}
+
+function getFolderStats(node) {
+  let stats = { M: 0, A: 0, D: 0, U: 0 };
+  for (let key in node.children) {
+    let child = node.children[key];
+    if (child.isFile) {
+      if (stats[child.st] !== undefined) stats[child.st]++;
+    } else {
+      let subStats = getFolderStats(child);
+      stats.M += subStats.M; stats.A += subStats.A; stats.D += subStats.D; stats.U += subStats.U;
+    }
+  }
+  return stats;
+}
+
+function renderTree(data,el,staged,base=''){
+  el.innerHTML = '';
+  const keys = Object.keys(data).sort((a,b)=>{
+    if(!data[a].isFile && data[b].isFile) return -1;
+    if(data[a].isFile && !data[b].isFile) return 1;
+    return a.localeCompare(b);
+  });
+  
+  keys.forEach(k=>{
+    const n = data[k], path = base ? base+'/'+k : k, li = document.createElement('li');
+    if(!n.isFile){
+      const isOpen = S.expanded.has(path);
+      const stats = getFolderStats(n);
+      let statsHtml = '';
+      if(stats.M) statsHtml += `<span class="st-M">~${stats.M}</span>`;
+      if(stats.A) statsHtml += `<span class="st-A">+${stats.A}</span>`;
+      if(stats.D) statsHtml += `<span class="st-D">-${stats.D}</span>`;
+      if(stats.U) statsHtml += `<span class="st-U">!${stats.U}</span>`;
+
+      const d = document.createElement('div'); d.className='tree-item';
+      d.innerHTML = `<span class="caret ${isOpen?'open':''}">▶</span><span>📁</span>
+        <span class="file-name" style="font-weight:600;color:var(--text)">${k}</span>
+        <div class="folder-stats">${statsHtml}</div>
+        <div class="row-acts"><button class="rb" title="${staged?'批量取消暂存此文件夹':'批量暂存此文件夹'}" onclick="folderStage('${path}',${staged},event)">${staged?'－':'＋'}</button></div>`;
+      
+      d.onclick = (e) => {
+        if(e.target.tagName === 'BUTTON') return;
+        if (S.expanded.has(path)) { S.expanded.delete(path); } else { S.expanded.add(path); }
+        renderTreeAll();
+      };
+
+      const ul = document.createElement('ul');
+      ul.style.display = isOpen ? 'block' : 'none';
+      renderTree(n.children,ul,staged,path);
+      li.append(d,ul);
+    } else {
+      const sel = S.selFile === n.id;
+      const d = document.createElement('div'); d.className='tree-item'+(sel?' selected':'');
+      d.innerHTML = `<input type="checkbox" ${staged?'checked':''} title="${staged?'取消暂存此文件':'暂存此文件'}" onclick="event.stopPropagation();fileStage('${n.id}',${staged})">
+        <span>${n.conflict?'⚠️':'📄'}</span><span class="file-name" title="${n.path}">${k}</span>
+        <span class="status-badge st-${n.st}" title="${n.st==='M'?'已修改':n.st==='A'?'新增':n.st==='D'?'删除':'冲突'}">${n.st}</span>
+        <div class="row-acts">${!staged?`<button class="rb" title="丢弃此文件的所有更改（不可逆）" onclick="discard('${n.id}',event)">🗑</button>`:''}</div>`;
+      d.onclick = e=>{ if(e.target.tagName==='INPUT'||e.target.tagName==='BUTTON') return;
+        S.selFile=n.id; S.selCommit=null; renderAll(); showFile(n); };
+      li.append(d);
+    }
+    el.append(li);
+  });
+}
+
+function renderTreeAll(){
+  renderTree(buildTree(S.unstaged),document.getElementById('unTree'),false);
+  const st = document.getElementById('stTree');
+  if(!S.staged.length) st.innerHTML='<div class="empty" style="padding:20px;font-size:12px;">暂无已暂存文件</div>';
+  else renderTree(buildTree(S.staged),st,true);
+}
+
+// ==================== 右侧：Diff 与详情 ====================
+function showFile(file){
+  const rTitle = document.getElementById('rTitle');
+  const rActs = document.getElementById('rActs');
+  const rBody = document.getElementById('rBody');
+  rTitle.innerHTML = `<span>📄</span><span class="path" title="${file.path}">${file.path}</span>`;
+  const staged = S.staged.some(f=>f.id===file.id);
+  const hunks = buildDiff(file.path);
+
+  rActs.innerHTML = `
+    <button class="btn ${S.diffView==='split'?'primary':''}" onclick="setView('split')" title="左右并排对比">并排</button>
+    <button class="btn ${S.diffView==='unified'?'primary':''}" onclick="setView('unified')" title="单栏交错显示">统一</button>
+    <label style="font-size:12px;display:flex;gap:6px;align-items:center;margin-left:8px;cursor:pointer" title="忽略只含空白的变更">
+      <input type="checkbox" ${S.ignoreWs?'checked':''} onchange="S.ignoreWs=this.checked;showFileById('${file.id}')"> 忽略空白
+    </label>
+    ${!staged?`<button class="btn" onclick="stageFileAll('${file.id}')" style="color:var(--success);border-color:#b4e2c4" title="暂存此文件的所有 hunk">暂存全部</button>
+      <button class="btn danger" onclick="discard('${file.id}',{stopPropagation(){}})" title="丢弃此文件的所有更改（不可逆）">丢弃</button>`:''}
+  `;
+
+  if(file.conflict){ renderConflict(file); return; }
+
+  rBody.innerHTML = S.diffView==='split' ? buildSplitHTML(file,hunks,staged) : buildUnifiedHTML(file,hunks,staged);
+  addLog('👁 查看 Diff', `git diff ${file.path}`, `打开文件: ${file.path}`, 'success');
+}
+
+function buildSplitHTML(file,hunks,staged){
+  let leftHtml='', rightHtml='';
+  hunks.forEach((h,hi)=>{
+    const acts = staged ? '' : `<div class="hunk-acts">
+      <button class="discard-btn" onclick="discardHunk('${file.id}',${hi})" title="丢弃此 hunk 的修改">丢弃块</button>
+      <button class="stage-btn" onclick="stageHunk('${file.id}',${hi})" title="只暂存此 hunk">暂存块</button></div>`;
+    leftHtml += `<div class="hunk-head">${h.header} <span>${acts}</span></div>`;
+    rightHtml += `<div class="hunk-head">${h.header} <span>${acts}</span></div>`;
+
+    const {left,right} = pairLines(h);
+    left.forEach(l=>{ leftHtml += lineHTML(l,file,'left',h.words); });
+    right.forEach(l=>{ rightHtml += lineHTML(l,file,'right',h.words); });
+  });
+  return `<div class="diff-wrap diff-split"><div class="diff-pane">${leftHtml}</div><div class="diff-pane">${rightHtml}</div></div>`;
+}
+
+function lineHTML(l,file,side,words){
+  if(l.t==='empty') return `<div class="d-line"><div class="d-num"></div><div class="d-code"></div></div>`;
+  const cls = l.t==='del'?'hl-del':l.t==='add'?'hl-add':'';
+  const checked = S.stagedLines[file.path]?.has(l.n) ? 'checked' : '';
+  const lineCheck = (l.t==='del'||l.t==='add') ? `<input type="checkbox" ${checked} title="勾选此行加入暂存" onchange="toggleLine('${file.path}',${l.n},this.checked)">` : '';
+  const code = l.t==='del' ? wordHL(l.c,words?.del,'del') : l.t==='add' ? wordHL(l.c,words?.add,'add') : escapeHtml(l.c);
+  const sign = l.t==='del' ? '-' : l.t==='add' ? '+' : ' ';
+  return `<div class="d-line ${cls}"><div class="d-num">${lineCheck}${l.n??''}</div><div class="d-code">${sign}${code}</div></div>`;
+}
+
+function buildUnifiedHTML(file,hunks,staged){
+  let html = '<div class="diff-wrap diff-unified">';
+  hunks.forEach((h,hi)=>{
+    const acts = staged ? '' : `<div class="hunk-acts">
+      <button class="discard-btn" onclick="discardHunk('${file.id}',${hi})">丢弃块</button>
+      <button class="stage-btn" onclick="stageHunk('${file.id}',${hi})">暂存块</button></div>`;
+    html += `<div class="hunk-head">${h.header} <span>${acts}</span></div>`;
+    const {left,right} = pairLines(h);
+    let i=0,j=0;
+    while(i<left.length || j<right.length){
+      const L = left[i], R = right[j];
+      if(L?.t==='ctx'){ html += `<div class="d-line"><div class="d-num">${L.n}</div><div class="d-code"> ${escapeHtml(L.c)}</div></div>`; i++; j++; }
+      else {
+        if(L?.t==='del'){ html += `<div class="d-line hl-del"><div class="d-num">${L.n}</div><div class="d-code">-${wordHL(L.c,h.words?.del,'del')}</div></div>`; i++; }
+        if(R?.t==='add'){ html += `<div class="d-line hl-add"><div class="d-num">${R.n}</div><div class="d-code">+${wordHL(R.c,h.words?.add,'add')}</div></div>`; j++; }
+        if(L?.t==='empty') i++;
+        if(R?.t==='empty') j++;
+      }
+    }
+  });
+  return html + '</div>';
+}
+
+// ==================== 冲突解决 ====================
+function renderConflict(file){
+  const rBody = document.getElementById('rBody');
+  const rActs = document.getElementById('rActs');
+  rActs.innerHTML = `<button class="btn primary" onclick="resolveConflict('${file.id}')" title="确认冲突已全部解决，文件回到已修改状态">标记为已解决</button>`;
+  addLog('⚠️ 冲突模式', 'git status', `进入冲突解决: ${file.path}`, 'running');
+  const blocks = [
+    {ours:'const VERSION = "1.0.0";',theirs:'const VERSION = "2.0.0";',resolved:'const VERSION = "2.0.0";'},
+    {ours:'return VERSION;',theirs:'return { VERSION, options };',resolved:'return { VERSION, options };'}
+  ];
+  let html = `<div class="conflict-grid">
+    <div class="conflict-col"><div class="conflict-head ours">Current（你的分支）</div>`;
+  blocks.forEach((b,i)=>{ html += `<div class="conflict-block">${escapeHtml(b.ours)}</div>
+    <div class="conflict-choice"><button onclick="pickConflict(${i},'ours')" title="采用当前分支的版本">采用此块</button></div>`; });
+  html += `</div><div class="conflict-col"><div class="conflict-head result">Result（合并结果）</div>`;
+  blocks.forEach((b,i)=>{ html += `<div class="conflict-block" id="res-${i}">${escapeHtml(b.resolved)}</div>
+    <div class="conflict-choice"><button onclick="pickConflict(${i},'ours')" title="结果取当前分支">← Ours</button>
+    <button onclick="pickConflict(${i},'theirs')" title="结果取传入分支">Theirs →</button>
+    <button onclick="pickConflict(${i},'both')" title="保留双方内容">两者</button></div>`; });
+  html += `</div><div class="conflict-col"><div class="conflict-head theirs">Incoming（传入分支）</div>`;
+  blocks.forEach((b,i)=>{ html += `<div class="conflict-block">${escapeHtml(b.theirs)}</div>
+    <div class="conflict-choice"><button onclick="pickConflict(${i},'theirs')" title="采用传入分支的版本">采用此块</button></div>`; });
+  html += `</div></div>`;
+  rBody.innerHTML = html;
+  S.conflictBlocks = blocks;
+}
+function pickConflict(i,side){
+  const b = S.conflictBlocks[i], el = document.getElementById('res-'+i);
+  el.textContent = side==='ours' ? b.ours : side==='theirs' ? b.theirs : b.ours+'\n'+b.theirs;
+  addLog('🔀 选择冲突', 'git checkout --conflict=merge', `第 ${i+1} 块选择: ${side}`, 'success');
+}
+function resolveConflict(id){
+  const f = S.unstaged.find(x=>x.id===id);
+  if(f){ f.conflict=false; f.st='M'; }
+  addLog('✅ 解决冲突', `git add ${f.path}`, `冲突已解决: ${f.path}`, 'success');
+  renderAll(); if(f) showFile(f);
+}
+
+// ==================== 提交图 ====================
+function renderGraph(){
+  const el = document.getElementById('graph');
+  let list = S.commits;
+  if(S.search){
+    const q = S.search.toLowerCase();
+    list = list.filter(c=>c.msg.toLowerCase().includes(q)||c.h.includes(q)||c.au.toLowerCase().includes(q));
+  }
+  el.innerHTML = list.map(c=>{
+    const sel = S.selCommit===c.h || S.cmpCommits.includes(c.h);
+    const lanes = ['#0969da','#cf222e','#1a7f37','#9a6700'];
+    return `<div class="graph-row ${sel?'sel':''}" onclick="selectCommit('${c.h}',event.ctrlKey||event.metaKey)" oncontextmenu="showCtx(event,'${c.h}')">
+      <div class="lane-wrap">
+        <div class="lane-line"></div>
+        <div class="lane" style="background:${lanes[c.lane%4]}"></div>
+      </div>
+      <div class="g-msg" title="${c.msg}">${escapeHtml(c.msg)}</div>
+      <div class="g-meta">${c.tg.map(t=>`<span class="g-tag">${t}</span>`).join('')}${c.br.map(b=>`<span class="g-br">${b}</span>`).join('')}</div>
+    </div>`;
+  }).join('');
+}
+
+// ==================== 文件与暂存操作 ====================
+function fileStage(id,isStaged){
+  const f = (isStaged ? S.staged : S.unstaged).find(x=>x.id===id);
+  if(!f) return;
+  if(isStaged){
+    S.staged = S.staged.filter(x=>x.id!==id); S.unstaged.push(f);
+    addLog('📤 取消暂存', `git restore --staged ${f.path}`, f.path, 'success');
+  } else {
+    S.unstaged = S.unstaged.filter(x=>x.id!==id); S.staged.push(f);
+    addLog('📥 暂存文件', `git add ${f.path}`, f.path, 'success');
+  }
+  renderAll();
+  if(S.selFile===id){
+    const nf = [...S.unstaged,...S.staged].find(x=>x.id===id);
+    if(nf) showFile(nf); else clearRight();
+  }
+}
+function folderStage(path,isStaged,e){
+  e.stopPropagation();
+  const src = isStaged?S.staged:S.unstaged, dst = isStaged?S.unstaged:S.staged;
+  const moving = src.filter(f=>f.path.startsWith(path+'/')||f.path===path);
+  moving.forEach(f=>{ const i = src.indexOf(f); if(i>-1){ src.splice(i,1); dst.push(f); } });
+  addLog(isStaged?'📤 批量取消':'📥 批量暂存', isStaged?`git restore --staged ${path}/`:`git add ${path}/`, path, 'success');
+  renderAll();
+}
+function discard(id,e){
+  e?.stopPropagation?.();
+  if(!confirm('确定丢弃此文件的所有更改？恢复到上次提交状态，不可撤销。')) return;
+  const f = S.unstaged.find(x=>x.id===id);
+  S.unstaged = S.unstaged.filter(f=>f.id!==id);
+  if(S.selFile===id) clearRight();
+  addLog('🗑 丢弃更改', `git checkout -- ${f?.path}`, f?.path, 'success');
+  renderAll();
+}
+function stageAll(){
+  if(!S.unstaged.length) return toast('没有未暂存文件');
+  S.staged.push(...S.unstaged); S.unstaged = []; S.selFile=null;
+  clearRight(); addLog('📥 全部暂存', 'git add -A', '暂存所有文件', 'success'); renderAll();
+}
+function stageFileAll(id){
+  const f = S.unstaged.find(x=>x.id===id); if(!f) return;
+  S.staged.push(f); S.unstaged = S.unstaged.filter(x=>x.id!==id);
+  addLog('📥 暂存文件', `git add ${f.path}`, f.path, 'success');
+  renderAll();
+}
+function stageHunk(fileId,hunkIdx){
+  const f = S.unstaged.find(x=>x.id===fileId); if(!f) return;
+  addLog('📥 暂存块', `git add -p ${f.path}`, `Hunk ${hunkIdx+1}`, 'success');
+  fileStage(fileId,false);
+}
+function discardHunk(fileId,hunkIdx){
+  if(!confirm(`确定丢弃 hunk ${hunkIdx+1} 的修改？此操作不可逆。`)) return;
+  const f = S.unstaged.find(x=>x.id===fileId);
+  addLog('🗑 丢弃块', `git checkout -p ${f?.path}`, `Hunk ${hunkIdx+1}`, 'success');
+}
+function toggleLine(filePath,num,checked){
+  S.stagedLines[filePath] = S.stagedLines[filePath] || new Set();
+  checked ? S.stagedLines[filePath].add(num) : S.stagedLines[filePath].delete(num);
+  addLog(checked?'📥 选中行暂存':'📤 取消行暂存', `git add -p ${filePath}`, `行号 ${num}`, 'success');
+}
+function doCommit(andPush){
+  const msg = document.getElementById('commitMsg').value.trim();
+  if(!S.staged.length) return toast('请先暂存要提交的文件');
+  if(!msg) return toast('请输入提交主题');
+  const h = Math.random().toString(16).slice(2,9);
+  S.commits.unshift({h,msg:msg.split('\n')[0],au:'You',t:'刚刚',lane:0,parents:[S.commits[0]?.h].filter(Boolean),br:[S.branch],tg:[]});
+  S.staged=[]; document.getElementById('commitMsg').value=''; S.selFile=null;
+  clearRight(); switchTab('history');
+  addLog('💾 提交', `git commit -m "${msg.split('\n')[0]}"`, h, 'success');
+  if(andPush) { remote('push'); } else { renderAll(); }
+}
+
+// ==================== 侧边栏（左列下方导航区） ====================
+function renderSidebar(){
+  const el = document.getElementById('sidebar');
+  el.innerHTML = `
+    <div class="side-sec"><div class="side-head" onclick="toggleSide('br')">🌿 本地分支 <span>▾</span></div>
+      <div id="side-br">${S.branches.map(b=>`<div class="side-item ${b===S.branch?'active':''}" onclick="switchBranch('${b}',this)" title="切换到 ${b} 分支，工作区文件会随之更新">
+        <span>🌿</span> ${b} ${b==='main'?'<span class="badge">2</span>':''}</div>`).join('')}</div></div>
+    <div class="side-sec"><div class="side-head" onclick="toggleSide('rm')">☁ 远程 <span>▾</span></div>
+      <div id="side-rm">${S.remoteBranches.map(r=>`<div class="side-item" title="远程跟踪分支，只读"><span>☁</span> ${r}</div>`).join('')}</div></div>
+    <div class="side-sec"><div class="side-head" onclick="toggleSide('tg')">🏷 标签 <span>▾</span></div>
+      <div id="side-tg">${S.tags.map(t=>`<div class="side-item"><span>🏷</span> ${t}</div>`).join('')}</div></div>
+    <div class="side-sec"><div class="side-head" onclick="toggleSide('st')">📦 储藏 <span>▾</span></div>
+      <div id="side-st">${S.stashes.map(s=>`<div class="side-item" ondblclick="popStash('${s.id}')" oncontextmenu="event.preventDefault();stashCtx(event,'${s.id}')" title="双击弹出储藏，右键更多操作">
+        <span>📦</span> ${s.msg} <span style="margin-left:auto;font-size:10px;color:var(--muted)">${s.time}</span></div>`).join('')}</div></div>
+  `;
+}
+function toggleSide(id){ const el = document.getElementById('side-'+id); if(el) el.style.display = el.style.display==='none'?'block':'none'; }
+function switchBranch(b,el){ S.branch=b; document.querySelectorAll('#side-br .side-item').forEach(i=>i.classList.remove('active')); el?.classList.add('active'); renderAll(); addLog('🌿 切换分支', `git checkout ${b}`, b, 'success'); }
+function popStash(id){
+  const i = S.stashes.findIndex(s=>s.id===id); if(i<0) return;
+  const s = S.stashes.splice(i,1)[0];
+  S.unstaged.push({id:'stash-'+Date.now(),path:'stashed.patch',st:'M'});
+  addLog('📦 弹出储藏', 'git stash pop', s.msg, 'success'); renderAll();
+}
+function stashCtx(e,id){
+  const m = document.getElementById('ctxMenu');
+  m.innerHTML = `<div class="ctx-item" onclick="popStash('${id}');hideCtx()" title="应用并删除此储藏">弹出</div>
+    <div class="ctx-item" onclick="applyStash('${id}');hideCtx()" title="应用但保留此储藏">应用</div>
+    <div class="ctx-div"></div>
+    <div class="ctx-item danger" onclick="dropStash('${id}');hideCtx()" title="永久删除此储藏">删除</div>`;
+  m.style.left=e.clientX+'px'; m.style.top=e.clientY+'px'; m.classList.add('show');
+}
+function applyStash(id){ addLog('📦 应用储藏', 'git stash apply', '', 'success'); }
+function dropStash(id){ S.stashes = S.stashes.filter(s=>s.id!==id); addLog('📦 删除储藏', 'git stash drop', '', 'success'); renderAll(); }
+function hideCtx(){ document.getElementById('ctxMenu').classList.remove('show'); }
+
+// ==================== 全局渲染 ====================
+function renderAll(){
+  document.getElementById('unCount').textContent = S.unstaged.length;
+  document.getElementById('stCount').textContent = S.staged.length;
+  document.getElementById('chgCount').textContent = S.unstaged.length + S.staged.length;
+  renderSidebar(); renderTreeAll(); renderGraph(); updateStatusEnv();
+}
+function switchTab(t){
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  document.querySelectorAll('.tab-body').forEach(x=>x.classList.remove('active'));
+  if(t==='changes'){ document.getElementById('tab-changes').classList.add('active'); document.getElementById('body-changes').classList.add('active'); }
+  else { document.getElementById('tab-history').classList.add('active'); document.getElementById('body-history').classList.add('active'); renderGraph(); }
+}
+function clearRight(){
+  document.getElementById('rTitle').textContent='请选择文件或提交';
+  document.getElementById('rActs').innerHTML='';
+  document.getElementById('rBody').innerHTML='<div class="empty">点击文件查看差异 · 点击提交查看详情<br><small>Ctrl+点击提交可选中两个进行对比</small></div>';
+}
+
+// ==================== 辅助交互 ====================
+function setView(v){ S.diffView=v; const f=S.selFile&&[...S.unstaged,...S.staged].find(x=>x.id===S.selFile); if(f) showFile(f); }
+function showFileById(id){ const f=[...S.unstaged,...S.staged].find(x=>x.id===id); if(f) showFile(f); }
+function onSearch(q){ S.search=q; renderAll(); }
+function collapseAll(){ S.expanded.clear(); renderTreeAll(); addLog('📁 折叠全部', '', '', 'success'); }
+function openTerminal(){ addLog('💻 打开终端', 'git status', '', 'success'); }
+function aiMessage(){
+  const files = [...S.unstaged,...S.staged];
+  if(!files.length) return toast('没有更改可供生成消息');
+  const msg = `chore: 更新 ${files.length} 个文件（${files[0].path.split('/').pop()} 等）`;
+  document.getElementById('commitMsg').value = msg;
+  addLog('🤖 AI 生成消息', '', '已填入输入框', 'success');
+}
+function reuseMessage(){
+  const recent = S.commits.slice(0,5);
+  if(!recent.length) return toast('没有可复用的历史消息');
+  const m = prompt('选择要复用的提交消息（输入序号 1-'+recent.length+'）：\n\n'+recent.map((c,i)=>`${i+1}. ${c.msg}`).join('\n'));
+  const idx = parseInt(m)-1;
+  if(recent[idx]) { document.getElementById('commitMsg').value = recent[idx].msg; addLog('📋 复用消息', '', '已填入输入框', 'success'); }
+}
+
+function selectCommit(h,ctrl){
+  if(ctrl){
+    if(S.cmpCommits.includes(h)) S.cmpCommits = S.cmpCommits.filter(x=>x!==h);
+    else { S.cmpCommits.push(h); if(S.cmpCommits.length>2) S.cmpCommits.shift(); }
+    if(S.cmpCommits.length===2) showCommitCompare(); else renderGraph();
+    return;
+  }
+  S.cmpCommits=[]; S.selCommit=h; S.selFile=null;
+  renderAll(); showCommitDetail(h);
+}
+function showCommitDetail(h){
+  const c = S.commits.find(x=>x.h===h); if(!c) return;
+  document.getElementById('rTitle').innerHTML = `<span>🔖</span><span class="path">${c.h}</span>`;
+  document.getElementById('rActs').innerHTML = `
+    <button class="btn" onclick="showCommitFiles('${h}')" title="查看此提交涉及的文件">文件</button>
+    <button class="btn" onclick="showBlame(c.msg)" title="逐行查看代码的最后修改来源">Blame</button>`;
+  document.getElementById('rBody').innerHTML = `<div style="padding:20px">
+    <div style="font-family:monospace;color:var(--primary);margin-bottom:12px;font-size:14px">${c.h}</div>
+    <div style="color:var(--muted);font-size:13px;line-height:2">
+      <div>👤 ${c.au}</div><div>🕐 ${c.t}</div>
+      <div>🌿 ${c.br.join(', ')||'无分支'}</div>
+      <div>🏷 ${c.tg.join(', ')||'无标签'}</div>
+      <div>🔗 父提交：${c.parents.length?c.parents.join(', '):'无（根提交）'}</div></div>
+    <div style="margin-top:16px;padding:12px;background:var(--bg-base);border:1px solid var(--border);border-radius:6px;font-size:13px">${escapeHtml(c.msg)}</div>
+  </div>`;
+  addLog('🕸 查看提交', `git show ${h}`, h, 'success');
+}
+function showCommitFiles(h){
+  document.getElementById('rTitle').innerHTML = `<span>📁</span><span class="path">提交 ${h} 的文件</span>`;
+  document.getElementById('rBody').innerHTML = `<div style="padding:8px 0">
+    <div class="tree-item" onclick="toast('打开文件差异（模拟）')"><span>📄</span><span class="file-name">src/main.js</span><span class="status-badge st-M">M</span></div>
+    <div class="tree-item" onclick="toast('打开文件差异（模拟）')"><span>📄</span><span class="file-name">src/utils.js</span><span class="status-badge st-A">A</span></div>
+  </div>`;
+  addLog('🕸 文件列表', `git show --stat ${h}`, h, 'success');
+}
+function showCommitCompare(){
+  const [a,b] = S.cmpCommits;
+  document.getElementById('rTitle').innerHTML = `<span>⇄</span><span class="path">对比 ${a.slice(0,7)} ↔ ${b.slice(0,7)}</span>`;
+  document.getElementById('rActs').innerHTML = '<button class="btn" onclick="S.cmpCommits=[];renderGraph();clearRight()" title="退出对比模式">清除对比</button>';
+  document.getElementById('rBody').innerHTML = `<div style="padding:8px 0">
+    <div class="tree-item" onclick="toast('查看该文件在两提交间的差异')"><span>📄</span><span class="file-name">src/components/Button/Button.js</span><span class="status-badge st-M">M</span></div>
+    <div class="tree-item" onclick="toast('查看该文件在两提交间的差异')"><span>📄</span><span class="file-name">package.json</span><span class="status-badge st-M">M</span></div>
+  </div>`;
+  addLog('⇄ 对比提交', `git diff ${a}..${b}`, `${a} <-> ${b}`, 'success');
+}
+function showBlame(filePath){
+  const lines = ['import React from "react";','','export function Button({ text }) {','  return <button>{text}</button>;','}'];
+  const commits = S.commits.slice(0,5);
+  document.getElementById('rTitle').innerHTML = `<span>🔍</span><span class="path">Blame · ${filePath}</span>`;
+  document.getElementById('rActs').innerHTML = '<button class="btn" onclick="renderAll();clearRight()">关闭</button>';
+  document.getElementById('rBody').innerHTML = `<div>${lines.map((l,i)=>{
+    const c = commits[i % commits.length];
+    return `<div class="blame-row"><div class="blame-meta"><span class="blame-hash">${c.h}</span><span>${c.au}</span></div><div class="blame-code">${escapeHtml(l)}</div></div>`;
+  }).join('')}</div>`;
+  addLog('🔍 Blame', `git blame ${filePath}`, filePath, 'success');
+}
+
+let ctxTarget=null;
+function showCtx(e,h){
+  e.preventDefault(); ctxTarget=h;
+  const m=document.getElementById('ctxMenu');
+  m.innerHTML=`
+    <div class="ctx-item" onclick="ctxAct('checkout')" title="检出此提交（分离 HEAD）">↩ Checkout</div>
+    <div class="ctx-item" onclick="ctxAct('cherry-pick')" title="将此提交的修改复制到当前分支">🍒 Cherry-pick</div>
+    <div class="ctx-item" onclick="ctxAct('revert')" title="创建一个反向提交来撤销此提交的修改">↩ Revert</div>
+    <div class="ctx-div"></div>
+    <div class="ctx-item" onclick="ctxAct('reset-soft')" title="移动分支指针，保留暂存区和工作区">🟡 Reset (Soft)</div>
+    <div class="ctx-item" onclick="ctxAct('reset-mixed')" title="移动分支指针，重置暂存区，保留工作区">🟠 Reset (Mixed)</div>
+    <div class="ctx-item danger" onclick="ctxAct('reset-hard')" title="移动分支指针，丢弃暂存区和工作区所有更改">🔴 Reset (Hard)</div>
+    <div class="ctx-div"></div>
+    <div class="ctx-item" onclick="ctxAct('rebase-i')" title="打开交互式变基编辑器">🔧 交互式变基</div>
+    <div class="ctx-item" onclick="ctxAct('tag')" title="在此提交创建标签">🏷 创建标签</div>
+  `;
+  m.style.left=e.clientX+'px'; m.style.top=e.clientY+'px'; m.classList.add('show');
+}
+function ctxAct(act){
+  hideCtx(); const h=ctxTarget; if(!h) return;
+  const c=S.commits.find(x=>x.h===h);
+  const names={checkout:'Checkout','cherry-pick':'Cherry-pick',revert:'Revert','reset-soft':'Reset(Soft)','reset-mixed':'Reset(Mixed)','reset-hard':'Reset(Hard)','rebase-i':'交互式变基',tag:'创建标签'};
+  const cmds={checkout:`git checkout ${h}`,'cherry-pick':`git cherry-pick ${h}`,revert:`git revert ${h}`,'reset-soft':`git reset --soft ${h}`,'reset-mixed':`git reset --mixed ${h}`,'reset-hard':`git reset --hard ${h}`,'rebase-i':`git rebase -i HEAD~3`,tag:`git tag <name> ${h}`};
+  
+  addLog('🔧 ' + names[act], cmds[act], h, 'running');
+  setTimeout(()=>{
+    if(act==='cherry-pick'||act==='revert'){
+      S.commits.unshift({h:Math.random().toString(16).slice(2,9),msg:`${names[act]}: ${c.msg}`,au:'You',t:'刚刚',lane:0,parents:[S.commits[0]?.h].filter(Boolean),br:[S.branch],tg:[]});
+      renderAll();
+    }
+    if(act==='reset-hard'){ S.unstaged=[]; S.staged=[]; renderAll(); clearRight(); }
+    addLog('✅ ' + names[act] + ' 完成', cmds[act], h, 'success');
+  },600);
+  ctxTarget=null;
+}
+document.addEventListener('click',e=>{ if(!e.target.closest('.ctx-menu')) hideCtx(); });
+
+function openModal(type){
+  const box=document.getElementById('modalBox'), bg=document.getElementById('modalBg');
+  const M={
+    branch:{t:'🌿 新建分支',b:'新分支名：<input id="mIn" placeholder="例如 feature/payment">',a:'createBranch'},
+    tag:{t:'🏷 创建标签',b:'标签名：<input id="mIn" placeholder="例如 v1.0.0">',a:'createTag'},
+    stash:{t:'📦 储藏当前更改',b:'所有未暂存更改将被储藏，工作区变干净。',a:'doStash'},
+    merge:{t:'🔀 合并分支',b:`选择要合并到 <b>${S.branch}</b> 的分支：<select id="mSel">${S.branches.filter(b=>b!==S.branch).map(b=>`<option>${b}</option>`).join('')}</select>`,a:'doMerge'},
+    rebase:{t:'🔄 变基',b:`选择基底分支（当前分支的提交将重新应用到其上）：<select id="mSel">${S.branches.filter(b=>b!==S.branch).map(b=>`<option>${b}</option>`).join('')}</select>`,a:'doRebase'},
+    amend:{t:'修订上一次提交',b:'当前暂存的更改将合并到上一次提交中，不产生新提交。',a:'doAmend'},
+    worktree:{t:'🌳 切换工作树',b:`工作树 = 同一仓库的多个文件夹，各自检出不同分支，共享 .git 数据。<br><br>${S.worktrees.map(w=>`<div style="padding:6px 0;border-bottom:1px solid var(--border)">${w.current?'✅':'○'} ${w.path} <b>${w.branch}</b></div>`).join('')}<br>点击确定切换到另一个工作树（模拟）。`,a:'doWorktree'}
+  };
+  const m=M[type]; if(!m) return;
+  box.innerHTML=`<h3>${m.t}</h3><p>${m.b}</p>
+    <div class="modal-acts"><button class="btn" onclick="closeModal()">取消</button>
+    <button class="btn primary" onclick="execModal('${m.a}')">确定</button></div>`;
+  bg.classList.add('show');
+}
+function execModal(a){
+  const inp=document.getElementById('mIn'), sel=document.getElementById('mSel');
+  if(a==='createBranch'&&inp?.value.trim()){ 
+    S.branches.push(inp.value.trim()); renderAll(); addLog('🌿 创建分支', `git branch ${inp.value.trim()}`, inp.value.trim(), 'success'); 
+  }
+  else if(a==='createTag'&&inp?.value.trim()){ 
+    S.tags.push(inp.value.trim()); renderAll(); addLog('🏷 创建标签', `git tag ${inp.value.trim()}`, inp.value.trim(), 'success'); 
+  }
+  else if(a==='doStash'){ 
+    S.stashes.unshift({id:'s'+Date.now(),msg:'WIP: 自动储藏',time:'刚刚'}); S.unstaged=[]; renderAll(); addLog('📦 储藏更改', 'git stash push -m "WIP"', 'WIP', 'success'); 
+  }
+  else if(a==='doMerge'){ 
+    addLog('🔀 合并', `git merge ${sel.value}`, sel.value, 'running'); setTimeout(()=>addLog('✅ 合并完成', '', sel.value, 'success'),600); 
+  }
+  else if(a==='doRebase'){ 
+    addLog('🔄 变基', `git rebase ${sel.value}`, sel.value, 'running'); setTimeout(()=>addLog('✅ 变基完成', '', sel.value, 'success'),600); 
+  }
+  else if(a==='doAmend'){ 
+    if(!S.staged.length){ toast('没有暂存更改可修订'); closeModal(); return; } 
+    S.staged=[]; renderAll(); addLog('📝 修订提交', 'git commit --amend --no-edit', '', 'success'); 
+  }
+  else if(a==='doWorktree'){ 
+    const other = S.worktrees.find(w=>!w.current); if(other){ other.current=true; S.worktrees.find(w=>w.id!==other.id).current=false; S.branch=other.branch; renderAll(); addLog('🌳 切换工作树', `cd ${other.path}`, other.branch, 'success'); } 
+  }
+  closeModal();
+}
+function closeModal(e){ if(e&&e.target!==document.getElementById('modalBg')) return; document.getElementById('modalBg').classList.remove('show'); }
+
+function remote(action) {
+  const cmds = {fetch: 'git fetch --all', pull: 'git pull', push: 'git push'};
+  addLog(`☁️ ${action}`, cmds[action], '正在执行...', 'running');
+  setTimeout(() => {
+    if(action === 'pull') { S.behind = 0; renderAll(); }
+    addLog(`✅ ${action} 完成`, cmds[action], '执行成功', 'success');
+  }, 800);
+}
+
+function toast(msg){
+  const box=document.getElementById('toastBox'), t=document.createElement('div');
+  t.className='toast'; 
+  t.innerHTML = `<span>ℹ️</span> <span>${msg}</span>`;
+  box.append(t);
+  setTimeout(()=>{ 
+    t.style.animation = 'slideOut .2s ease forwards'; 
+    setTimeout(()=>t.remove(), 200);
+  }, 2500);
+}
+
+// 初始化
+renderAll(); clearRight(); addLog('🚀 初始化', 'git status', '系统就绪', 'success');
+</script>
+</body>
+</html>
